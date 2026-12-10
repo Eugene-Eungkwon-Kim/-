@@ -1,0 +1,99 @@
+# PC에서 실데이터 평가 돌리기
+
+클라우드 세션은 PC의 C:/D:/E: 드라이브에 접근할 수 없어서, 실데이터 평가는 PC에서
+직접 실행한다. 이 문서는 `avm_project/scripts/real_data_eval.py`(DEV-2 계약 + DEV-3 평가)
+실행 절차다. 결과는 **개발용 기본 규칙 기준의 오프라인 평가**이며 운영 검증이 아니다
+(보고서의 `rules_source`, `operational_validation: false`).
+
+## 1. 준비 (최초 1회)
+
+```powershell
+git fetch origin
+git checkout claude/avm-2a9nfh
+git pull
+pip install pandas numpy scikit-learn lightgbm xgboost
+```
+
+## 2. 데이터 루트
+
+`loan4u_avm_data` 폴더(비어 있지 않아야 함)의 경로를 `--data-root`로 넘긴다. 예:
+`E:\loan4u_avm_data`. 환경변수 `AVM_DATA_ROOT`는 `--data-root` 대신 쓸 수 없고,
+이 CLI는 항상 인자를 요구한다. 드라이브 문자는 어디든 상관없다(E: 전용 아님).
+
+## 3. 실제 CSV의 컬럼 확인
+
+Manifest는 컬럼 이름을 **추측하지 않는다**. 원본 컬럼을 직접 보고 매핑한다.
+
+```powershell
+python -c "import pandas as pd; print(list(pd.read_csv(r'E:\loan4u_avm_data\<파일>.csv', nrows=0, encoding='cp949').columns))"
+```
+
+한글이 깨지면 `encoding`을 `cp949`↔`utf-8-sig`로 바꿔 본다.
+
+## 4. Manifest 작성
+
+`E:\loan4u_avm_data\manifest.json` (CSV만 지원, 상대 경로는 manifest 위치 기준):
+
+```json
+{
+  "schema": "avm.real-data.manifest.v1",
+  "tables": [
+    {
+      "name": "trades",
+      "path": "<파일>.csv",
+      "encoding": "cp949",
+      "columns": {
+        "<원본 거래금액 컬럼>": "price",
+        "<원본 계약일 컬럼>": "trade_date",
+        "<원본 단지/필지 키 컬럼>": "complex_id",
+        "<원본 전용면적 컬럼>": "area",
+        "<원본 층 컬럼>": "floor",
+        "<원본 건축년도 컬럼>": "build_year"
+      },
+      "dtypes": {
+        "price": "numeric", "trade_date": "datetime",
+        "area": "numeric", "floor": "numeric", "build_year": "numeric"
+      }
+    }
+  ]
+}
+```
+
+- 거래금액이 `12,500`처럼 쉼표 포함이면 숫자로 읽히지 않아 전부 무효 행이 된다.
+  먼저 쉼표를 제거한 CSV를 만들어 쓴다.
+- 그룹 키(`complex_id`)는 문자열로 유지된다(앞자리 0 보존).
+
+## 5. 실행
+
+```powershell
+python avm_project\scripts\real_data_eval.py `
+  --data-root E:\loan4u_avm_data `
+  --manifest E:\loan4u_avm_data\manifest.json `
+  --table trades --target price --time-col trade_date `
+  --key-cols complex_id --features area floor build_year `
+  --out E:\loan4u_avm_data\eval_report.json
+```
+
+`--target/--time-col/--key-cols/--features`는 Manifest의 **매핑된 이름**(오른쪽 값)을 쓴다.
+`--features`에는 타깃·시점·키를 넣을 수 없고, 2개 이상이어야 한다.
+
+## 6. 종료 코드와 해석
+
+| 코드 | 의미 | 다음 행동 |
+|---|---|---|
+| 0 | 7개 모델 모두 합격선(R² > 0.84, MAPE < 10.5%) 통과 | 보고서 검토 |
+| 3 | 합격선 미달 또는 누수 의심 | `gate.reasons` 확인 |
+| 75 | Manifest/컬럼/검증(무효 행 5% 초과 등) 실패 | 메시지대로 Manifest·CSV 수정 |
+
+- `gate.reasons == ["LEAKAGE_SUSPECTED"]`이고 `test_opened: false`면 테스트셋을 열지 않고
+  멈춘 것이다. `leakage.flags`의 `check`가 원인이다(`correlation`, `dependence`,
+  `split_gap`, `group_overlap`). 신호가 강한 단일 피처는 `dependence`에 걸릴 수 있으니
+  플래그를 보고 해당 피처가 정당한지(예: 면적) 판단한다.
+- `group_overlap`은 검증/테스트 구간의 키가 학습 구간과 30% 넘게 겹치면 걸린다.
+- 보고서의 `models.<name>.test`에 `r2`, `mape`(소수), `mae`, `discrepancy`(%, 괴리율 평균),
+  `median_discrepancy`가 있다.
+
+## 7. 결과 공유
+
+`eval_report.json`은 원본 데이터를 포함하지 않는 요약이지만, 컬럼명·행 수·기간이 들어
+있으므로 공유 전에 내용을 확인한다. 이 세션에 붙여넣으면 해석을 이어서 할 수 있다.
