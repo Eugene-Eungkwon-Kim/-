@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """평가서 분석 CLI — PDF/DOCX/TXT 평가서에서 구조와 기본 통계를 뽑는다.
 
-1차 버전: 실제 평가서 샘플·분석 기준이 아직 없어, 텍스트 추출과 섹션 분리,
-기본 통계까지만 다룬다. 점수화·항목별 판정 같은 도메인 로직은 실제 평가서
-형식이 정해진 뒤에 추가한다.
+"예상낙찰가 산정 검토서" 형식(제목에 "예상낙찰가"가 들어간 문서)은 구조 추출에
+더해 금액 산식 재계산 검증과 등급 판정(GRADE_COLORS)까지 자동으로 수행한다.
+그 외 형식은 아직 텍스트 추출·섹션 분리·기본 통계까지만 다룬다 — 실제 샘플이
+더 생기면 해당 형식별 모듈을 bid_price_review.py와 같은 방식으로 추가한다.
 
 사용 예:
   python analyze.py report.pdf
@@ -15,7 +16,40 @@ import json
 import sys
 from pathlib import Path
 
+from bid_price_review import (
+    extract_bid_price_figures,
+    grade,
+    missing_sections,
+    validate_calculations,
+)
 from report_analyzer import analyze, extract_text
+
+
+def print_bid_price_review(section_titles: list[str], text: str) -> int:
+    """예상낙찰가 산정 검토서 전용 검증을 출력한다. 반환값은 종료 코드
+    (금액 패턴을 못 찾으면 스키마 오류로 보고 3, 그 외는 0 — CLAUDE.md 오류
+    분류 규약과 동일하게, 등급이 나쁘더라도 검증 자체가 성공했으면 0이다)."""
+    print("예상낙찰가 산정 검토서로 인식 — 금액 산식 검증 수행")
+
+    missing = missing_sections(section_titles)
+    if missing:
+        print(f"  누락된 필수 섹션: {', '.join(missing)}")
+
+    try:
+        figures = extract_bid_price_figures(text)
+    except ValueError as e:
+        print(f"  스키마 오류: 금액 패턴을 찾을 수 없습니다 — {e}")
+        print(f"  등급: {grade([], missing)}")
+        return 3
+
+    issues = validate_calculations(figures)
+    if issues:
+        for issue in issues:
+            print(f"  [{issue.severity}] {issue.message}")
+    else:
+        print("  산식 재계산 결과: 전부 일치")
+    print(f"  등급: {grade(issues, missing)}")
+    return 0
 
 
 def main() -> int:
@@ -47,6 +81,11 @@ def main() -> int:
             line += f"  ({preview}...)"
         print(line)
 
+    bid_review_exit = 0
+    if "예상낙찰가" in text[:200] or any("예상낙찰가" in s.title for s in result.sections):
+        print()
+        bid_review_exit = print_bid_price_review([s.title for s in result.sections], text)
+
     if args.json:
         payload = {
             "source": result.source,
@@ -63,7 +102,7 @@ def main() -> int:
         )
         print(f"\nJSON 저장: {args.json}")
 
-    return 0
+    return bid_review_exit
 
 
 if __name__ == "__main__":
