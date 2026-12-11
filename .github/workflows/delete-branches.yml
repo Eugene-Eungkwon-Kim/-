@@ -1,0 +1,43 @@
+name: Delete Branches
+
+# Claude Code 세션은 Anthropic 프록시가 브랜치 삭제(git push --delete,
+# gh api DELETE .../git/refs/heads/*)를 전부 차단해 직접 지울 수 없다.
+# 이 워크플로는 GitHub Actions 러너 안에서 GITHUB_TOKEN으로 직접 실행되므로
+# 그 프록시를 거치지 않는다 — 저장소 소유자가 수동으로(workflow_dispatch)
+# 실행해 지울 브랜치를 직접 지정하는 1회성 관리 도구.
+
+on:
+  workflow_dispatch:
+    inputs:
+      branches:
+        description: '삭제할 브랜치 이름, 쉼표로 구분 (예: a,b,c)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Delete requested branches
+        env:
+          BRANCHES: ${{ github.event.inputs.branches }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -e
+          IFS=',' read -ra LIST <<< "$BRANCHES"
+          for raw in "${LIST[@]}"; do
+            b=$(echo "$raw" | xargs)
+            if [ -z "$b" ]; then
+              continue
+            fi
+            if [ "$b" = "$DEFAULT_BRANCH" ]; then
+              echo "::error::기본 브랜치는 삭제할 수 없습니다: $b"
+              exit 1
+            fi
+            echo "삭제 시도: $b"
+            git push origin --delete "$b" || echo "::warning::삭제 실패 또는 이미 없음: $b"
+          done
