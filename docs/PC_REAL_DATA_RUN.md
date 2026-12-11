@@ -22,13 +22,20 @@ pip install pandas numpy scikit-learn lightgbm xgboost
 
 ## 3. 실제 CSV의 컬럼 확인
 
-Manifest는 컬럼 이름을 **추측하지 않는다**. 원본 컬럼을 직접 보고 매핑한다.
+Manifest는 컬럼 이름을 **추측하지 않는다**. 점검 도우미로 컬럼별 형식·결측률·샘플을 한 번에 본다.
 
 ```powershell
-python -c "import pandas as pd; print(list(pd.read_csv(r'E:\loan4u_avm_data\<파일>.csv', nrows=0, encoding='cp949').columns))"
+python avm_project\scripts\inspect_columns.py E:\loan4u_avm_data\<파일>.csv --json-out E:\loan4u_avm_data\columns.json
 ```
 
-한글이 깨지면 `encoding`을 `cp949`↔`utf-8-sig`로 바꿔 본다.
+- 인코딩은 `utf-8-sig` → `cp949` 순으로 자동 판별한다(`--encoding`으로 지정 가능).
+- 큰 파일은 앞 100,000행만 읽는다(`--max-rows`).
+- 화면에 나오는 샘플 값을 공유하고 싶지 않으면 `--no-samples`를 붙인다.
+- 출력 전체를 그대로 이 세션에 붙여 주면 Manifest를 바로 만들 수 있다.
+- 주의 플래그: `thousands_commas`(금액의 쉼표 — 현재 평가 경로는 쉼표 포함 금액을 숫자로 읽지 못하므로 먼저 제거),
+  `leading_zeros`(식별자 — 숫자로 쓰지 말고 문자열 키로 사용), `date_like_yyyymmdd`(숫자로 보이는 날짜),
+  `mixed_numeric`, `constant`, `all_blank`.
+- 종료 코드: 0 정상, 75 입력 오류(파일 없음, 디코딩 불가, 데이터 행 없음).
 
 ## 4. Manifest 작성
 
