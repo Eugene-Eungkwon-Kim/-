@@ -864,3 +864,27 @@ DEV-1(§21)과 DEV-3(§22) 양쪽에서 `phase7_grounded_avm.py`/
 나오지 않게 했다. `data_locator`로의 교체는 하지 않는다 — 아무도
 안 부르는 코드의 경로 탐색 로직을 고치는 건 효과가 없는 작업이다.
 
+## 24. `real_data_eval.py` CLI 종단 검증 — 실데이터 없이 합성 데이터로 사전 확인 (2026-12-14)
+
+DEV-2·DEV-3가 완성된 뒤에도 `python scripts/real_data_eval.py
+--data-root ... --manifest ...`(`docs/PC_REAL_DATA_RUN.md`에 적힌
+그 명령)를 argparse부터 끝까지 실제로 실행해 본 적은 없었다 —
+단위 테스트(`test_real_data_eval.py`, `test_real_data_contract.py`)는
+개별 함수만 검증했다. 사용자가 PC에서 실데이터로 처음 돌려보다
+통합 버그를 만나는 상황을 막기 위해, 합성 Manifest+CSV로 CLI 전체
+경로를 먼저 돌려봤다.
+
+**결과**: 두 가지 시나리오 모두 정상 동작 확인.
+- 단지ID 풀이 작은(겹침 많은) 합성 데이터 → `group_overlap` 플래그로
+  `LEAKAGE_SUSPECTED`, 테스트셋 안 열고 종료(exit 3) — 설계대로.
+- 단지ID 풀을 충분히 키운 데이터 → 누수 플래그 없음, 7개 모델
+  (`linear`/`decision_tree`/`random_forest`/`gradient_boosting`/
+  `xgboost`/`lightgbm`/`voting`) 전부 학습·채점, 보고서 스키마가
+  문서와 정확히 일치.
+- Manifest의 테이블 경로가 `--data-root` 바깥을 가리키면 exit 75로
+  거부(`run()`의 `is_relative_to` 검사).
+
+**추가**: `tests/test_real_data_eval_cli.py`(신규) — 위 세 시나리오를
+`main()` 직접 호출(`sys.argv` 몽키패치)로 고정. 전체 스위트 653
+passed, 회귀 없음.
+
