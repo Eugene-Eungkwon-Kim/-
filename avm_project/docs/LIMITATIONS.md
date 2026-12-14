@@ -915,3 +915,55 @@ PR #16 §6 질문 2(자료 종류: 통계표/연구보고서) 답변 전까지�
 시 이미 받은 URL은 건너뛰고 실패했던 URL만 재시도하는 멱등성을
 검증. 전체 스위트 661 passed, 회귀 없음.
 
+---
+
+## 26. `exceptions.py`가 이름이 같은 서로 다른 두 모듈로 공존 — sys.path 순서에 좌우되는 잠복 결함 (2026-12-14, 미수정)
+
+`app/api/routes.py`의 불필요한 `sqlfunc` 중복 import를 pyflakes로 찾아
+제거한 뒤 회귀 확인 중 발견. 수정 대상이 아니어서 코드는 건드리지
+않고 현상만 기록한다.
+
+**현상**: `python3 -m pytest tests/test_api_server.py -q` 단독 실행은
+21 passed. 그런데 `tests/test_api_server.py`와
+`tests/test_backend_comparable_sales.py` 두 개만 같이 돌리면
+`test_api_server.py`의 3개 테스트가
+`ImportError: cannot import name 'AVMException' from 'exceptions'`로
+실패한다. `app/api/routes.py` 변경과는 무관 — 변경 전 상태로
+되돌려도 동일하게 재현됨을 확인했다.
+
+**근본 원인**: 이름이 `exceptions.py`인 파일이 저장소에 **두 개** 있다.
+
+- `avm_project/exceptions.py` (저장소 루트, `AVMException` 베이스
+  클래스 없음, 플랫 계층) — `from avm_project.exceptions import ...`
+  형태로 `tests/test_exceptions.py`(36건)·`tests/test_integration.py`
+  일부가 의도적으로 참조한다. **삭제하면 안 됨.**
+- `avm_project/scripts/exceptions.py` (`AVMException` 베이스 클래스
+  있음, DEV-1에서 추가한 `DataRootNotFoundError` 포함) — bare
+  `from exceptions import ...` 형태로 `scripts/`의 거의 모든
+  수집기·테스트가 참조한다. **이것도 삭제하면 안 됨.**
+
+문제는 각 테스트 파일이 `sys.path.insert(0, ...)`로 올리는 디렉터리가
+제각각이라는 점이다. 일부는 `avm_project/scripts`를 올리고(의도한
+`exceptions` = scripts 버전), 일부는 `avm_project/`를 통째로
+올린다(`avm_project.exceptions`를 쓰려는 의도였겠지만, 부수효과로
+bare `exceptions`도 루트 버전으로 가리키게 됨). pytest는 전체
+테스트 파일의 모듈 최상단 코드를 수집(collect) 단계에서 먼저 다
+실행하므로, **가장 나중에 수집된 파일의 insert가 전체 테스트 실행
+동안의 `sys.path[0]`을 결정**한다. 두 파일만 돌리면
+`test_backend_comparable_sales.py`(루트 insert)가 나중이라 깨지고,
+전체 스위트(661 passed)에서는 알파벳상 더 뒤에 있는 다른 파일들이
+scripts를 다시 앞에 꽂아줘서 우연히 안 깨진다.
+
+**왜 지금 고치지 않았나**: 두 파일 모두 실사용처가 있어 단순 삭제가
+불가능하고, 올바른 수정(둘 중 하나 리네임 또는 모든 소비처의 import
+방식 통일)은 이름이 같은 두 모듈을 어떻게 구분할지에 대한 설계
+결정이 필요하다 — "요청 이상으로 리팩터링하지 않는다"는 저장소
+원칙과 "단독으로 병합·삭제하지 않는다"는 이번 세션 방침에 따라 코드
+변경 없이 현상만 기록한다.
+
+**현재 영향**: 없음 — 전체 스위트는 지금 661 passed, 0 failed로
+그린이다. 다만 테스트 파일 추가/삭제/이름 변경으로 pytest의
+수집 순서가 바뀌면 `test_api_server.py`류가 이유 없이 실패하기
+시작할 수 있는 잠복 결함이다. CI가 실패하면 먼저 이 `exceptions.py`
+이중 파일 문제부터 의심할 것.
+
