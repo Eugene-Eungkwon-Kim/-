@@ -1,4 +1,4 @@
-"""실데이터 CSV 컬럼 점검 도우미.
+"""실데이터 CSV·DuckDB·SQLite 컬럼 점검 도우미.
 
 Manifest를 쓰기 전에 원본 CSV의 컬럼별 추정 형식, 결측률, 고유값 수,
 값 범위, 샘플, 주의 플래그를 한 번에 출력한다. 매핑은 추측하지 않으며
@@ -20,6 +20,7 @@ from typing import Sequence
 import pandas as pd
 
 from exceptions import DataValidationError
+from table_sources import TableInfo, detect_format, list_tables, read_columns
 
 ENCODINGS = ("utf-8-sig", "cp949")
 TYPE_THRESHOLD = 0.9
@@ -123,7 +124,7 @@ def profile_frame(frame: pd.DataFrame, show_samples: bool = True) -> list[Column
 
 
 def render_text(profiles: Sequence[ColumnProfile], path: Path, encoding: str, rows: int, truncated: bool) -> str:
-    lines = [f"파일: {path}", f"인코딩: {encoding}",
+    lines = [f"파일: {path}", f"인코딩/형식: {encoding}",
              f"읽은 행: {rows}" + (" (--max-rows 초과분은 읽지 않음)" if truncated else ""),
              f"컬럼 수: {len(profiles)}", ""]
     for index, item in enumerate(profiles, 1):
@@ -139,9 +140,28 @@ def render_text(profiles: Sequence[ColumnProfile], path: Path, encoding: str, ro
     return "\n".join(lines)
 
 
+def read_database_table(path: Path, fmt: str, table: str, max_rows: int) -> tuple[pd.DataFrame, str, bool]:
+    frame = read_columns(path, fmt, table, None, max_rows + 1)
+    return frame.head(max_rows), fmt, len(frame) > max_rows
+
+
+def render_tables(tables: Sequence[TableInfo], path: Path, fmt: str) -> str:
+    lines = [f"파일: {path}", f"형식: {fmt}", f"테이블 수: {len(tables)}",
+             "점검할 테이블을 --table 로 지정하세요.", ""]
+    for index, item in enumerate(tables, 1):
+        rows = "?" if item.rows is None else f"{item.rows:,}"
+        lines.append(f"[{index}] {item.name} | rows={rows} | columns={len(item.columns)} | "
+                     + ", ".join(item.columns[:12]) + (" ..." if len(item.columns) > 12 else ""))
+    return "\n".join(lines)
+
+
 def inspect_file(path: Path, encoding: str = "auto", max_rows: int = 100_000,
-                 show_samples: bool = True) -> tuple[list[ColumnProfile], str, int, bool]:
-    frame, used, truncated = read_table(path, encoding, max_rows)
+                 show_samples: bool = True, table: str | None = None) -> tuple[list[ColumnProfile], str, int, bool]:
+    fmt = detect_format(path)
+    if fmt and not table:
+        raise DataValidationError(f"{fmt} 파일입니다. --table 로 테이블을 지정하세요")
+    frame, used, truncated = (read_database_table(path, fmt, table, max_rows) if fmt and table
+                              else read_table(path, encoding, max_rows))
     if frame.empty:
         raise DataValidationError("CSV에 데이터 행이 없습니다")
     return profile_frame(frame, show_samples), used, len(frame), truncated
@@ -149,18 +169,24 @@ def inspect_file(path: Path, encoding: str = "auto", max_rows: int = 100_000,
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("csv", type=Path)
+    parser.add_argument("path", type=Path, help="CSV 또는 DuckDB/SQLite 파일")
+    parser.add_argument("--table", help="DB 파일일 때 점검할 테이블 (없으면 테이블 목록을 출력)")
     parser.add_argument("--encoding", default="auto", help="auto(utf-8-sig→cp949) 또는 코덱 이름")
     parser.add_argument("--max-rows", type=int, default=100_000)
     parser.add_argument("--no-samples", action="store_true", help="샘플 값을 출력하지 않음")
     parser.add_argument("--json-out", type=Path)
     args = parser.parse_args()
     try:
-        profiles, used, rows, truncated = inspect_file(args.csv, args.encoding, args.max_rows, not args.no_samples)
+        fmt = detect_format(args.path)
+        if fmt and not args.table:
+            print(render_tables(list_tables(args.path, fmt), args.path, fmt))
+            return 0
+        profiles, used, rows, truncated = inspect_file(args.path, args.encoding, args.max_rows,
+                                                       not args.no_samples, args.table)
     except DataValidationError as exc:
         print(str(exc))
         return 75
-    print(render_text(profiles, args.csv, used, rows, truncated))
+    print(render_text(profiles, args.path, used, rows, truncated))
     if args.json_out:
         payload = {"encoding": used, "rows": rows, "truncated": truncated,
                    "columns": [asdict(item) for item in profiles]}

@@ -12,8 +12,10 @@ import pandas as pd
 
 try:
     from .exceptions import DataValidationError
+    from .table_sources import DB_FORMATS, read_columns
 except ImportError:
     from exceptions import DataValidationError
+    from table_sources import DB_FORMATS, read_columns
 
 Rule = Callable[[pd.DataFrame], pd.Series]
 
@@ -44,6 +46,8 @@ class TableSpec:
     columns: dict[str, str]
     dtypes: dict[str, str] = field(default_factory=dict)
     encoding: str = "utf-8-sig"
+    source_format: str = "csv"
+    table: str = ""
 
 
 def load_manifest(path: Path) -> list[TableSpec]:
@@ -78,17 +82,40 @@ def _parse_table(item: dict, base: Path) -> TableSpec:
     encoding = item.get("encoding", "utf-8-sig")
     if not isinstance(encoding, str) or not encoding:
         raise DataValidationError("encoding must be a codec name such as utf-8-sig or cp949")
-    return TableSpec(str(item["name"]), target, columns, dtypes, encoding)
+    fmt, table = _parse_source(item.get("source"))
+    return TableSpec(str(item["name"]), target, columns, dtypes, encoding, fmt, table)
 
 
-def to_model_frame(spec: TableSpec) -> pd.DataFrame:
+def _parse_source(source: object) -> tuple[str, str]:
+    if source is None:
+        return "csv", ""
+    if not isinstance(source, dict):
+        raise DataValidationError("source must be an object such as {\"format\": \"duckdb\", \"table\": \"trades\"}")
+    fmt = source.get("format", "csv")
+    if fmt == "csv":
+        return "csv", ""
+    if fmt not in DB_FORMATS:
+        raise DataValidationError(f"Supported source formats: csv, {', '.join(DB_FORMATS)}")
+    table = source.get("table")
+    if not isinstance(table, str) or not table:
+        raise DataValidationError("A database source requires a table name")
+    return fmt, table
+
+
+def _read_source(spec: TableSpec) -> pd.DataFrame:
+    if spec.source_format in DB_FORMATS:
+        return read_columns(spec.path, spec.source_format, spec.table, list(spec.columns))
     if spec.path.suffix.lower() != ".csv":
-        raise DataValidationError("UNSUPPORTED_TABLE_FORMAT: supply a reviewed CSV export")
+        raise DataValidationError("UNSUPPORTED_TABLE_FORMAT: use a CSV, or declare a duckdb/sqlite source")
     frame = pd.read_csv(spec.path, dtype="string", encoding=spec.encoding)
     missing = set(spec.columns) - set(frame.columns)
     if missing:
         raise DataValidationError(f"Missing source columns: {sorted(missing)}")
-    frame = frame[list(spec.columns)].rename(columns=spec.columns)
+    return frame
+
+
+def to_model_frame(spec: TableSpec) -> pd.DataFrame:
+    frame = _read_source(spec)[list(spec.columns)].rename(columns=spec.columns)
     for column, dtype in spec.dtypes.items():
         if dtype == "numeric":
             frame[column] = pd.to_numeric(frame[column], errors="coerce")

@@ -11,13 +11,13 @@
 git fetch origin
 git checkout claude/avm-2a9nfh
 git pull
-pip install pandas numpy scikit-learn lightgbm xgboost
+pip install pandas numpy scikit-learn lightgbm xgboost duckdb
 ```
 
 ## 2. 데이터 루트
 
 `loan4u_avm_data` 폴더(비어 있지 않아야 함)의 경로를 `--data-root`로 넘긴다. 예:
-`E:\loan4u_avm_data`. 환경변수 `AVM_DATA_ROOT`는 `--data-root` 대신 쓸 수 없고,
+`<드라이브>:\loan4u_avm_data`. 환경변수 `AVM_DATA_ROOT`는 `--data-root` 대신 쓸 수 없고,
 이 CLI는 항상 인자를 요구한다. 드라이브 문자는 어디든 상관없다(E: 전용 아님).
 
 ## 3. 실제 CSV의 컬럼 확인
@@ -25,7 +25,7 @@ pip install pandas numpy scikit-learn lightgbm xgboost
 Manifest는 컬럼 이름을 **추측하지 않는다**. 점검 도우미로 컬럼별 형식·결측률·샘플을 한 번에 본다.
 
 ```powershell
-python avm_project\scripts\inspect_columns.py E:\loan4u_avm_data\<파일>.csv --json-out E:\loan4u_avm_data\columns.json
+python avm_project\scripts\inspect_columns.py <드라이브>:\loan4u_avm_data\<파일>.csv --json-out <드라이브>:\loan4u_avm_data\columns.json
 ```
 
 - 인코딩은 `utf-8-sig` → `cp949` 순으로 자동 판별한다(`--encoding`으로 지정 가능).
@@ -37,9 +37,26 @@ python avm_project\scripts\inspect_columns.py E:\loan4u_avm_data\<파일>.csv --
   `mixed_numeric`, `constant`, `all_blank`.
 - 종료 코드: 0 정상, 75 입력 오류(파일 없음, 디코딩 불가, 데이터 행 없음).
 
+### 3-1. 데이터가 DuckDB/SQLite 파일일 때
+
+실거래 마트가 `.duckdb`나 `.db`(SQLite)이면 CSV로 내보낼 필요 없이 바로 읽는다(읽기 전용, 원본 수정 없음).
+`duckdb` 파일을 읽으려면 `pip install duckdb`가 필요하다. 파일 형식은 확장자가 아니라 파일 머리글로 판별한다.
+
+```powershell
+# 1) 테이블 목록 (행 수, 컬럼 수, 컬럼명 일부)
+python avm_project\scripts\inspect_columns.py <드라이브>:\loan4u_avm_data\<경로>\<파일>.duckdb
+
+# 2) 고른 테이블의 컬럼 점검 (CSV와 같은 출력)
+python avm_project\scripts\inspect_columns.py <드라이브>:\loan4u_avm_data\<경로>\<파일>.duckdb --table <테이블명> --json-out columns.json
+```
+
+- DB의 모든 값은 문자열로 읽은 뒤 `dtypes`로 변환한다. 따라서 식별자가 DB에서 정수형이면 앞자리 0은 이미 사라져 있다
+  (이 경우 `leading_zeros` 플래그는 나오지 않는다).
+- 큰 테이블은 점검 시 앞 100,000행만 읽는다(`--max-rows`). 평가(`real_data_eval.py`)는 매핑한 컬럼의 **전 행**을 메모리로 읽는다.
+
 ## 4. Manifest 작성
 
-`E:\loan4u_avm_data\manifest.json` (CSV만 지원, 상대 경로는 manifest 위치 기준):
+`<드라이브>:\loan4u_avm_data\manifest.json` (CSV 또는 DuckDB/SQLite, 상대 경로는 manifest 위치 기준):
 
 ```json
 {
@@ -66,6 +83,19 @@ python avm_project\scripts\inspect_columns.py E:\loan4u_avm_data\<파일>.csv --
 }
 ```
 
+DB 테이블을 쓰려면 `path`에 DB 파일을, `source`에 형식과 테이블을 적는다(`format`은 `duckdb` 또는 `sqlite`).
+`columns`의 왼쪽은 DB의 **컬럼명**이고 `encoding`은 쓰지 않는다.
+
+```json
+{
+  "name": "trades",
+  "path": "loan4u_working_db/db/loan4u_rtms_comparable_mart.duckdb",
+  "source": {"format": "duckdb", "table": "<테이블명>"},
+  "columns": {"<DB 컬럼>": "price", "<DB 컬럼>": "trade_date", "<DB 컬럼>": "complex_id"},
+  "dtypes": {"price": "numeric", "trade_date": "datetime"}
+}
+```
+
 - 거래금액이 `12,500`처럼 쉼표 포함이면 숫자로 읽히지 않아 전부 무효 행이 된다.
   먼저 쉼표를 제거한 CSV를 만들어 쓴다.
 - 그룹 키(`complex_id`)는 문자열로 유지된다(앞자리 0 보존).
@@ -74,11 +104,11 @@ python avm_project\scripts\inspect_columns.py E:\loan4u_avm_data\<파일>.csv --
 
 ```powershell
 python avm_project\scripts\real_data_eval.py `
-  --data-root E:\loan4u_avm_data `
-  --manifest E:\loan4u_avm_data\manifest.json `
+  --data-root <드라이브>:\loan4u_avm_data `
+  --manifest <드라이브>:\loan4u_avm_data\manifest.json `
   --table trades --target price --time-col trade_date `
   --key-cols complex_id --features area floor build_year `
-  --out E:\loan4u_avm_data\eval_report.json
+  --out <드라이브>:\loan4u_avm_data\eval_report.json
 ```
 
 `--target/--time-col/--key-cols/--features`는 Manifest의 **매핑된 이름**(오른쪽 값)을 쓴다.
