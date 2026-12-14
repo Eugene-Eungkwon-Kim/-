@@ -18,15 +18,20 @@ logger = logging.getLogger(__name__)
 
 PAGE_SIZE = 1000
 CANCEL_TAGS = ("해제여부", "cdealType")
+# 해제 여부 표시가 비어도 해제일이 찍혀 있으면 해제 거래다(공개 RTMS 호출 코드들도 이렇게 판정).
+CANCEL_DATE_TAGS = ("해제사유발생일", "cdealDay")
+
+
+def _tag_text(item: ET.Element, tag: str) -> str:
+    el = item.find(tag)
+    return el.text.strip() if el is not None and el.text else ""
 
 
 def is_cancelled(item: ET.Element) -> bool:
-    """해제된 거래(해제여부 'O')는 비교사례로 쓰면 안 된다."""
-    for tag in CANCEL_TAGS:
-        el = item.find(tag)
-        if el is not None and el.text and el.text.strip().upper() == "O":
-            return True
-    return False
+    """해제된 거래(해제여부 'O' 또는 해제일 기재)는 비교사례로 쓰면 안 된다."""
+    if any(_tag_text(item, tag).upper() == "O" for tag in CANCEL_TAGS):
+        return True
+    return any(_tag_text(item, tag) for tag in CANCEL_DATE_TAGS)
 
 
 def _safe_error(error: Exception) -> str:

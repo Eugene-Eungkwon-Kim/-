@@ -99,6 +99,11 @@ class TestIsCancelled:
         assert not is_cancelled(ET.fromstring("<item><해제여부></해제여부></item>"))
         assert not is_cancelled(ET.fromstring("<item><거래금액>1</거래금액></item>"))
 
+    def test_cancel_date_alone_marks_cancelled(self):
+        assert is_cancelled(ET.fromstring("<item><cdealType></cdealType><cdealDay>25.12.03</cdealDay></item>"))
+        assert is_cancelled(ET.fromstring("<item><해제사유발생일>25.12.03</해제사유발생일></item>"))
+        assert not is_cancelled(ET.fromstring("<item><cdealType> </cdealType><cdealDay> </cdealDay></item>"))
+
 
 class TestCollectorsShareBehaviour:
     """네 수집기 모두 (1) 페이지를 끝까지 합치고 (2) 해제 거래를 버려야 한다."""

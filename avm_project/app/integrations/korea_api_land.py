@@ -1,16 +1,16 @@
 """국토교통부 토지 매매 실거래가 API 클라이언트.
 
-Endpoint(후보): https://apis.data.go.kr/1613000/RTMSDataSvcLandTrade/getRTMSDataSvcLandTrade
+Endpoint: https://apis.data.go.kr/1613000/RTMSDataSvcLandTrade/getRTMSDataSvcLandTrade
 
-서비스 코드는 **미확정 후보**다. 데이터셋 자체("국토교통부_토지 매매
-실거래가 자료", data.go.kr/data/15126466/openapi.do)는 존재가 확인됐지만
-정확한 서비스명 문자열은 이 샌드박스(apis.data.go.kr·data.go.kr 아웃바운드
-차단)에서 열어볼 수 없었다. 위 값은 같은 계열의 확정된 서비스명 규칙
-(RTMSDataSvcAptTradeDev / RTMSDataSvcInduTrade[사용자 확인] /
-RTMSDataSvcNrgTrade[웹 교차확인])에서 유추한 것이다. 틀렸다면 API가 오류
-응답을 주므로 잘못된 데이터가 조용히 들어올 위험은 없다 — 첫 실행 전에
-data.go.kr 마이페이지 → 활용신청 내역에서 서비스명을 확인해 SERVICE 상수를
-맞추고, --debug 로 원본 XML을 확인할 것.
+2026-12-14 교차확인: data.go.kr 데이터셋 15126466("국토교통부_토지 매매
+실거래가 자료") 목록이 이 경로를 요청 주소로 제시하고, 이 API를 실제로
+호출하는 공개 코드 3곳(kimkh0118/pokssak backend/app/adapters/trades.py,
+kimju1416/realestate-mcp server.js, jeon3709-dev/realestate-mcp
+realestate_mcp/tools/rtms.py)이 같은 경로·파라미터(serviceKey, LAWD_CD,
+DEAL_YMD, pageNo, numOfRows)·응답 태그(umdNm, jibun, jimok, landUse,
+dealAmount, dealYear/Month/Day, dealArea, shareDealingType, cdealType,
+cdealDay)를 쓴다. 이 샌드박스에서는 data.go.kr에 직접 접속할 수 없어 공식
+명세서 원문은 보지 못했다 — 첫 실행은 --debug 로 원본 XML을 확인할 것.
 
 토지는 건물이 없어 건물면적 대신 거래면적(대지), 지목, 용도지역, 지분거래
 여부가 핵심 필드다. 해제된 거래(해제여부 'O')는 비교사례로 쓰면 안 되므로
@@ -74,7 +74,6 @@ class KoreaLandTradeAPI:
     """국토교통부 토지 매매 실거래가 API 클라이언트."""
 
     BASE_URL = "https://apis.data.go.kr/1613000"
-    # 미확정 후보 — 모듈 docstring 참고.
     SERVICE = "RTMSDataSvcLandTrade/getRTMSDataSvcLandTrade"
 
     def __init__(self, api_key: str, timeout: int = 30, retry: int = 3) -> None:
