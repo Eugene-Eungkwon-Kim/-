@@ -29,6 +29,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from app.integrations import db_ingest
+from app.integrations.http_client import AuthFetchError, TransientFetchError
 from app.integrations.korea_api import KoreaLandAPI
 from app.integrations.korea_api_commercial import KoreaCommercialTradeAPI
 from app.integrations.korea_api_industrial import KoreaIndustrialTradeAPI
@@ -41,7 +42,8 @@ API_KEY_ENV_VARS = (
     "DATAGOVKR_DECODING_KEY", "KOREA_API_KEY", "RTMS_SERVICE_KEY",
     "DATA_GO_KR_SERVICE_KEY", "PUBLIC_DATA_SERVICE_KEY",
 )
-STAT_KEYS = ("fetched", "inserted", "skipped", "errors", "failed_calls")
+STAT_KEYS = ("fetched", "inserted", "skipped", "errors", "failed_calls", "schema_errors")
+EXIT_OK, EXIT_AUTH, EXIT_SCHEMA = 0, 2, 3
 
 
 @dataclass(frozen=True)
@@ -70,16 +72,23 @@ def build_collectors(api_key: str, debug: bool = False) -> Dict[str, Collector]:
 
 def collect(db, collectors: Dict[str, Collector], sgg_codes: Sequence[str],
             year: int, month: int, pause_sec: float = 0.5) -> Dict[str, Dict[str, int]]:
-    """유형별 수집·적재 결과를 모은다. 한 유형의 실패가 다른 유형을 막지 않는다."""
+    """유형별 수집·적재 결과를 모은다. 한 유형의 실패가 다른 유형을 막지 않는다.
+
+    일시적 오류는 failed_calls, 그 밖의 오류(서비스명·응답 구조 문제)는 schema_errors 로
+    세고 계속한다. 인증 오류는 다음 호출도 똑같이 실패하므로 AuthFetchError 를 그대로 올린다.
+    """
     results = {name: dict.fromkeys(STAT_KEYS, 0) for name in collectors}
     for sgg in sgg_codes:
         for name, collector in collectors.items():
             summary = results[name]
             try:
                 records = collector.fetch(sgg, year, month)
+            except AuthFetchError:
+                raise
             except Exception as e:
-                log.error(f"[FAIL] {sgg} {year}-{month:02d} [{collector.label}]: {e}")
-                summary["failed_calls"] += 1
+                bucket = "failed_calls" if isinstance(e, TransientFetchError) else "schema_errors"
+                log.error(f"[FAIL:{bucket}] {sgg} {year}-{month:02d} [{collector.label}]: {e}")
+                summary[bucket] += 1
                 continue
             summary["fetched"] += len(records)
             for key, value in collector.ingest(db, records).items():
@@ -97,13 +106,45 @@ def _api_key() -> str:
 
 
 def _print_summary(collectors: Dict[str, Collector], results: Dict[str, Dict[str, int]]) -> None:
-    print(f"\n{'유형':<28}{'응답':>6}{'신규':>6}{'중복':>6}{'오류':>6}{'호출실패':>8}")
+    print(f"\n{'유형':<28}{'응답':>6}{'신규':>6}{'중복':>6}{'오류':>6}{'호출실패':>8}{'스키마':>6}")
     for name, stats in results.items():
         print(f"{collectors[name].label:<28}{stats['fetched']:>6}{stats['inserted']:>6}"
-              f"{stats['skipped']:>6}{stats['errors']:>6}{stats['failed_calls']:>8}")
+              f"{stats['skipped']:>6}{stats['errors']:>6}{stats['failed_calls']:>8}{stats['schema_errors']:>6}")
+
+
+def _exit_code(results: Dict[str, Dict[str, int]]) -> int:
+    if any(s["schema_errors"] for s in results.values()):
+        print("\n검토 필요: 스키마 오류(서비스명·응답 구조)가 있습니다 — 위 [FAIL:schema_errors] 로그 확인.")
+        return EXIT_SCHEMA
+    if all(s["failed_calls"] and not s["fetched"] for s in results.values()):
+        print("\n경고: 모든 호출이 일시적 오류로 실패했습니다 — 나중에 다시 실행하세요.")
+    return EXIT_OK
+
+
+def _run(args: argparse.Namespace, api_key: str) -> int:
+    from app.db.database import SessionLocal, init_db
+
+    init_db()
+    db = SessionLocal()
+    try:
+        collectors = {name: c for name, c in build_collectors(api_key, args.debug).items()
+                      if name in args.types}
+        results = collect(db, collectors, args.sgg, args.year, args.month)
+    except AuthFetchError as e:
+        print(f"인증 오류로 중단: {e} — 서비스키·활용신청 상태를 확인하세요.")
+        return EXIT_AUTH
+    finally:
+        db.close()
+    _print_summary(collectors, results)
+
+    if args.export:
+        from export_comparable_sales_excel import export_from_db
+        print(f"\n엑셀 내보내기: {args.export} ({export_from_db(Path(args.export))}행)")
+    return _exit_code(results)
 
 
 def main(argv: List[str] = None) -> int:
+    """종료 코드(CLAUDE.md 규약): 0 정상(일시적 오류로 일부 건너뜀 포함), 2 인증, 3 스키마."""
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sgg", nargs="+", required=True, help="법정동코드 5자리 (여러 개 가능)")
@@ -118,26 +159,8 @@ def main(argv: List[str] = None) -> int:
     api_key = _api_key()
     if not api_key:
         print(f"오류: API 키 환경변수가 필요합니다 ({', '.join(API_KEY_ENV_VARS)} 중 하나, .env 확인).")
-        return 1
-
-    from app.db.database import SessionLocal, init_db
-
-    init_db()
-    db = SessionLocal()
-    try:
-        collectors = {name: c for name, c in build_collectors(api_key, args.debug).items()
-                      if name in args.types}
-        results = collect(db, collectors, args.sgg, args.year, args.month)
-    finally:
-        db.close()
-    _print_summary(collectors, results)
-
-    if args.export:
-        from export_comparable_sales_excel import export_from_db
-        print(f"\n엑셀 내보내기: {args.export} ({export_from_db(Path(args.export))}행)")
-
-    all_failed = all(s["failed_calls"] and not s["fetched"] for s in results.values())
-    return 1 if all_failed else 0
+        return EXIT_AUTH
+    return _run(args, api_key)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,8 @@ from app.integrations.korea_api import KoreaLandAPI
 from app.integrations.korea_api_commercial import KoreaCommercialTradeAPI
 from app.integrations.korea_api_industrial import KoreaIndustrialTradeAPI
 from app.integrations.korea_api_land import KoreaLandTradeAPI
-from app.integrations.rtms_paging import fetch_all_pages, is_cancelled
+from app.integrations.http_client import AuthFetchError, SchemaFetchError, TransientFetchError
+from app.integrations.rtms_paging import fetch_all_pages, is_cancelled, parse_items
 
 
 def _xml(items_xml: str, total=None) -> str:
@@ -85,7 +86,7 @@ class TestFetchAllPages:
                 raise requests.ConnectionError("serviceKey=SECRET123 failed")
 
         monkeypatch.setattr("app.integrations.rtms_paging.time.sleep", lambda s: None)
-        with pytest.raises(RuntimeError, match="최대 재시도"):
+        with pytest.raises(TransientFetchError, match="최대 재시도"):
             fetch_all_pages(Boom(), "http://x", {}, retry=2, label="t")
 
         assert Boom.calls == 2
@@ -133,3 +134,79 @@ class TestCollectorsShareBehaviour:
         records = api.fetch_apt_transactions("11680", 2025, 12)
 
         assert [r.contract_day for r in records] == [1, 3]
+
+
+def _coded(code: str, msg: str = "") -> str:
+    return f"<response><header><resultCode>{code}</resultCode><resultMsg>{msg}</resultMsg></header><body><items/></body></response>"
+
+
+class TestParseItemsClassification:
+    @pytest.mark.parametrize("code", ["00", "000", "03"])
+    def test_ok_and_no_data_return_items(self, code):
+        assert parse_items(_coded(code)) == []
+
+    @pytest.mark.parametrize("code", ["20", "22", "30", "31", "32"])
+    def test_key_and_quota_codes_are_auth(self, code):
+        with pytest.raises(AuthFetchError):
+            parse_items(_coded(code, "SERVICE KEY IS NOT REGISTERED"))
+
+    @pytest.mark.parametrize("code", ["02", "04", "05"])
+    def test_server_side_codes_are_transient(self, code):
+        with pytest.raises(TransientFetchError):
+            parse_items(_coded(code))
+
+    @pytest.mark.parametrize("code", ["12", "10", "99", ""])
+    def test_wrong_service_and_unknown_codes_are_schema(self, code):
+        with pytest.raises(SchemaFetchError):
+            parse_items(_coded(code))
+
+    def test_gateway_auth_envelope_is_auth(self):
+        envelope = ("<OpenAPI_ServiceResponse><cmmMsgHeader><errMsg>SERVICE ERROR</errMsg>"
+                    "<returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg>"
+                    "<returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>")
+        with pytest.raises(AuthFetchError):
+            parse_items(envelope)
+
+    def test_plain_text_auth_error_is_auth(self):
+        with pytest.raises(AuthFetchError):
+            parse_items("SERVICE_KEY_IS_NOT_REGISTERED_ERROR")
+
+    def test_non_xml_without_auth_marker_is_schema(self):
+        with pytest.raises(SchemaFetchError):
+            parse_items("<html>maintenance</html")
+
+
+class TestHttpErrorClassification:
+    class _Session:
+        def __init__(self, status: int):
+            self.status, self.calls = status, 0
+
+        def get(self, url, params=None, timeout=None):
+            self.calls += 1
+            resp = requests.Response()
+            resp.status_code = resp_status = self.status
+            resp.url = "http://x?serviceKey=SECRET123"
+            resp.raise_for_status = lambda: (_ for _ in ()).throw(
+                requests.HTTPError(f"{resp_status} for url: {resp.url}", response=resp))
+            return resp
+
+    def test_401_stops_without_retry_or_leaking_key(self, monkeypatch):
+        monkeypatch.setattr("app.integrations.rtms_paging.time.sleep", lambda s: None)
+        session = self._Session(401)
+        with pytest.raises(AuthFetchError) as info:
+            fetch_all_pages(session, "http://x", {}, retry=3, label="t")
+        assert session.calls == 1
+        assert "SECRET123" not in str(info.value)
+
+    def test_503_retries_then_transient(self, monkeypatch):
+        monkeypatch.setattr("app.integrations.rtms_paging.time.sleep", lambda s: None)
+        session = self._Session(503)
+        with pytest.raises(TransientFetchError):
+            fetch_all_pages(session, "http://x", {}, retry=3, label="t")
+        assert session.calls == 3
+
+    def test_404_is_schema_without_retry(self, monkeypatch):
+        session = self._Session(404)
+        with pytest.raises(SchemaFetchError):
+            fetch_all_pages(session, "http://x", {}, retry=3, label="t")
+        assert session.calls == 1

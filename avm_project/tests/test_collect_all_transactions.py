@@ -19,7 +19,8 @@ from app.integrations.korea_api import TransactionRecord
 from app.integrations.korea_api_commercial import CommercialTransactionRecord
 from app.integrations.korea_api_industrial import IndustrialTransactionRecord
 from app.integrations.korea_api_land import LandTransactionRecord
-from collect_all_transactions import Collector, collect
+from app.integrations.http_client import AuthFetchError, SchemaFetchError, TransientFetchError
+from collect_all_transactions import EXIT_AUTH, EXIT_OK, EXIT_SCHEMA, Collector, _exit_code, collect, main
 
 INGESTERS = {
     "residential": db_ingest.bulk_ingest_transactions,
@@ -59,7 +60,7 @@ def _records() -> dict:
 
 
 def _fail(*_):
-    raise RuntimeError("API 최대 재시도 초과")
+    raise TransientFetchError("API 최대 재시도 초과")
 
 
 def _fake_collectors(records: dict, failing: set = frozenset()) -> dict:
@@ -92,7 +93,8 @@ class TestCollectAll:
         collectors = _fake_collectors(_records(), failing={"land"})
         results = collect(db, collectors, ["11680"], 2025, 12, pause_sec=0)
 
-        assert results["land"] == {"fetched": 0, "inserted": 0, "skipped": 0, "errors": 0, "failed_calls": 1}
+        assert results["land"] == {"fetched": 0, "inserted": 0, "skipped": 0, "errors": 0, "failed_calls": 1,
+                                   "schema_errors": 0}
         assert results["commercial"]["inserted"] == 1
         assert results["residential"]["inserted"] == 1
 
@@ -113,3 +115,50 @@ class TestCollectAll:
         collectors = {"land": Collector("토지", fetch, db_ingest.bulk_ingest_land_transactions)}
         collect(db, collectors, ["11680", "11650"], 2025, 12, pause_sec=0)
         assert calls == ["11680", "11650"]
+
+
+def _raiser(error: Exception):
+    def fetch(*_):
+        raise error
+    return fetch
+
+
+class TestErrorClassification:
+    def test_schema_error_is_counted_separately_and_others_continue(self, db):
+        collectors = _fake_collectors(_records())
+        collectors["land"] = Collector("토지", _raiser(SchemaFetchError("API 오류 응답: 12")),
+                                       db_ingest.bulk_ingest_land_transactions)
+        results = collect(db, collectors, ["11680"], 2025, 12, pause_sec=0)
+
+        assert results["land"]["schema_errors"] == 1 and results["land"]["failed_calls"] == 0
+        assert results["commercial"]["inserted"] == 1
+        assert _exit_code(results) == EXIT_SCHEMA
+
+    def test_unexpected_exception_counts_as_schema(self, db):
+        collectors = {"land": Collector("토지", _raiser(KeyError("dealAmount")),
+                                        db_ingest.bulk_ingest_land_transactions)}
+        results = collect(db, collectors, ["11680"], 2025, 12, pause_sec=0)
+        assert results["land"]["schema_errors"] == 1
+
+    def test_auth_error_stops_the_whole_run(self, db):
+        calls = []
+
+        def fetch(sgg, year, month):
+            calls.append(sgg)
+            raise AuthFetchError("API 오류 응답: 30")
+
+        collectors = {"land": Collector("토지", fetch, db_ingest.bulk_ingest_land_transactions)}
+        with pytest.raises(AuthFetchError):
+            collect(db, collectors, ["11680", "11650"], 2025, 12, pause_sec=0)
+        assert calls == ["11680"]
+
+    def test_transient_only_failures_exit_ok(self, db):
+        collectors = _fake_collectors(_records(), failing={"land"})
+        results = collect(db, collectors, ["11680"], 2025, 12, pause_sec=0)
+        assert _exit_code(results) == EXIT_OK
+
+    def test_missing_api_key_exits_auth(self, monkeypatch):
+        import collect_all_transactions as cat
+        for name in cat.API_KEY_ENV_VARS:
+            monkeypatch.delenv(name, raising=False)
+        assert main(["--sgg", "11680", "--year", "2025", "--month", "12"]) == EXIT_AUTH

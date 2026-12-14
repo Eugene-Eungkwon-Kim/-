@@ -27,7 +27,7 @@ from typing import Optional
 
 import requests
 
-from app.integrations.rtms_paging import fetch_all_pages, is_cancelled
+from app.integrations.rtms_paging import fetch_all_pages, is_cancelled, parse_items
 
 logger = logging.getLogger(__name__)
 
@@ -94,18 +94,8 @@ class KoreaIndustrialTradeAPI:
         return [rec for xml in pages for rec in self._parse_xml(xml, sgg_code)]
 
     def _parse_xml(self, xml_text: str, sgg_code: str) -> list[IndustrialTransactionRecord]:
-        try:
-            root = ET.fromstring(xml_text)
-        except ET.ParseError as e:
-            raise RuntimeError(f"XML 파싱 오류: {e}") from e
-
-        result_code = root.findtext(".//resultCode", "")
-        if result_code not in ("00", "000"):
-            result_msg = root.findtext(".//resultMsg", "")
-            raise RuntimeError(f"API 오류 응답: {result_code} - {result_msg}")
-
         records = []
-        for item in root.findall(".//item"):
+        for item in parse_items(xml_text):
             rec = self._parse_item(item, sgg_code)
             if rec:
                 records.append(rec)
