@@ -24,7 +24,13 @@ export default defineConfig({
     environment: 'happy-dom',
     globals: true,
 
-    // 커버리지 임계치 (Phase 2: 40%)
+    // 커버리지 임계치 — 2026-12-14, 실제 CI 측정값(perFile) 기준으로 재조정.
+    // 전체 평균은 statements/lines 96.93%, branches 89.25%, functions 94.95%였지만
+    // perFile:true라 기준은 "가장 낮은 개별 파일"보다 낮아야 한다: 실측 최저치는
+    // statements/lines 71.42%(document-validator.ts), branches 46.15%
+    // (testDatabase.ts), functions 56%(webApiClient.ts). 이전 40/40/35/40은 이
+    // 최저치보다도 한참 아래라 사실상 통과 도장이었다 — 전부 그 최저치보다
+    // 몇 포인트 낮게 다시 잡아, 실제로 퇴행을 잡아내는 바닥으로 삼는다.
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html', 'lcov', 'text-summary'],
@@ -36,10 +42,10 @@ export default defineConfig({
       include: ['src/**/*.ts', 'src/**/*.tsx'],
 
       // 절대값 (%)
-      lines: 40,
-      functions: 40,
-      branches: 35,
-      statements: 40,
+      lines: 65,
+      functions: 50,
+      branches: 40,
+      statements: 65,
 
       // 파일별 요구사항
       perFile: true,
