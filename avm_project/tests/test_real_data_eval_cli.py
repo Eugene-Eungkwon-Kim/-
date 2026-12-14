@@ -106,7 +106,9 @@ class TestRealDataEvalCli:
 
         report = json.loads(out.read_text(encoding="utf-8"))
         assert code == 3
-        assert report["gate"] == {"passed": False, "reasons": ["LEAKAGE_SUSPECTED"], "test_opened": False}
+        assert report["gate"] == {
+            "passed": False, "reasons": ["LEAKAGE_SUSPECTED"], "test_opened": False, "provisional": False,
+        }
         assert report["models"] == {}
 
     def test_rejects_manifest_table_outside_data_root(self, tmp_path, monkeypatch):
