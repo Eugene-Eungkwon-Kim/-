@@ -97,7 +97,7 @@ regression.
 ✅ **Concurrency Handling**: System handles 5-10 concurrent requests without significant degradation  
 
 ### Observations
-⚠️ **Registration Latency**: ~850ms p95 is dominated by bcrypt hashing (not a bottleneck, acceptable behavior)  
+✅ **Registration Latency**: was ~850-1063ms p95, dominated by bcrypt hashing serializing on the main thread; down to ~404ms p95 after moving hashing to a `worker_threads` pool (2026-12-14, see "Priority 1" below)  
 ⚠️ **Rate Limiting Impact**: Login rate limiter (5 attempts/minute) affects synthetic concurrent load test results (expected behavior)  
 
 ## Load Test Scenarios
@@ -114,32 +114,43 @@ regression.
 - **Status**: ✅ Excellent
 
 ### Scenario 3: Moderate Concurrent Load (15-20 concurrent requests)
-- Registration throughput: 12 req/s
+- Registration throughput: 12 req/s at original 2026-07-03 baseline; **28.34 req/s** after moving password hashing to a `worker_threads` pool (2026-12-14, see "Priority 1" below)
 - Login throughput: ~24 req/s
 - **Status**: ✅ Acceptable
 
 ## Future Optimization Opportunities
 
-### Priority 1: User Registration
-- ~~Consider async password hashing~~ — tried and measured (2026-12-14): switched
-  `UserRepository`'s `bcrypt.hashSync`/`compareSync` to the Promise-based
-  `bcrypt.hash`/`compare`. Registration throughput was **unchanged** in a
-  same-environment before/after benchmark (~9.6-9.9 req/s either way,
-  p50 ~1053ms either way) — `bcryptjs` is a pure-JS implementation (no
-  native addon), so its "async" API doesn't hand the CPU-bound hashing off
-  to a libuv worker thread the way the native `bcrypt` package would; it
-  just yields periodically on the same main thread. The change is still
-  worth keeping (it stops fully blocking the event loop for *other*
-  concurrent requests — health checks, SSE heartbeats — during a hash),
-  but it does not move this throughput number.
-- **Still open**: the only ways left to actually parallelize registration
-  are (a) swap `bcryptjs` for the native `bcrypt` package (real libuv
-  worker-thread offload, but adds a native build dependency — needs a
-  rollout plan), or (b) run hashing in an explicit `node:worker_threads`
-  pool. Neither is done; this needs a deliberate choice, not a quick patch.
-- Current: ~10 reg/s in this benchmark environment (see "Update
-  (2026-12-14)" above for the CI-measured figure) | Target: 20+ reg/s
-- Impact: High (registration is user-facing operation)
+### Priority 1: User Registration — ✅ Resolved (2026-12-14)
+- ~~Consider async password hashing~~ — tried first and measured honestly:
+  switching `bcrypt.hashSync`/`compareSync` to the Promise-based
+  `bcrypt.hash`/`compare` alone changed **nothing** (~9.6-9.9 req/s either
+  way). `bcryptjs` is a pure-JS implementation (no native addon), so its
+  "async" API doesn't hand CPU-bound hashing off to a libuv worker thread
+  the way the native `bcrypt` package would — it just yields periodically
+  on the same main thread.
+- **Real fix**: moved hashing into an explicit `node:worker_threads` pool
+  (`src/repositories/passwordHashing.ts`, pool size = min(4, CPU count)),
+  keeping `bcryptjs` itself unchanged (no new native dependency — each
+  worker thread calls the sync API, but blocking *that worker* doesn't
+  block the main thread or other workers).
+- **Measured in the same environment, same benchmark, before/after**:
+
+  | | p50 | p95 | Throughput |
+  |---|---|---|---|
+  | sync bcrypt (original) | 1053.74ms | 1062.61ms | 9.64 req/s |
+  | async bcrypt (no real change, see above) | 1053.05ms | 1063.13ms | 9.9 req/s |
+  | **worker_threads pool** | **218.63ms** | **404.35ms** | **28.34 req/s** |
+
+  ~4.8x faster p50, ~2.9x throughput — past the 20+ req/s target.
+- Verified: full suite 689/689 passed against real PostgreSQL 16 + Redis
+  (3 new tests for the pool itself: hash/compare round trip, wrong
+  password, concurrent requests resolve to the correct worker's result).
+  Also smoke-tested outside the test runner via `vite-node` directly,
+  since `import.meta.url`-based worker path resolution behaves
+  differently for a dependency module than for a test's own entry file
+  under vitest's SSR transform (required an explicit `String(...)`
+  coercion — see the comment in `passwordHashing.ts`).
+- Impact: High (registration is user-facing operation) — done.
 
 ### Priority 2: Database Scaling
 - Current setup uses SQLite in-memory for testing
