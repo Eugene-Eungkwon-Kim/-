@@ -888,3 +888,30 @@ DEV-2·DEV-3가 완성된 뒤에도 `python scripts/real_data_eval.py
 `main()` 직접 호출(`sys.argv` 몽키패치)로 고정. 전체 스위트 653
 passed, 회귀 없음.
 
+## 25. kreri.re.kr 수집기 골격 — 자료 종류 확인 전 구현 가능한 부분만 (2026-12-14, DEV-4 일부)
+
+PR #16 명세의 DEV-4(kreri.re.kr 자료 수집기)는 "사이트가 403으로
+막혀 자료 종류를 모른다"는 이유로 차단 상태였다. 명세 자체가
+"자료 종류와 무관하게 확정 가능한 골격"을 미리 적어뒀으므로, 그
+부분만 `scripts/collect_kreri.py`로 구현했다.
+
+**구현한 것**: `ManifestEntry`, `download()`(`app/integrations/
+http_client.py`의 재시도·오류 분류 재사용), 매니페스트
+JSONL 기반 재개(이미 `status: ok`인 URL은 건너뜀), 종료 코드
+분류(CLAUDE.md 규약) — 0 전체 성공, 2 인증/차단 즉시 중단, 3
+스키마 오류 1건 이상(해당 건만 건너뛰고 계속), 75 목록 수집기
+미구현.
+
+**구현하지 않은 것**: `fetch_listing()`의 실제 HTML 파싱 로직 —
+PR #16 §6 질문 2(자료 종류: 통계표/연구보고서) 답변 전까지는 사이트
+구조를 모르고 셀렉터를 짜는 추측을 하지 않는다. 호출하면
+`NotImplementedError`(종료 코드 75)만 던진다. `run()`이
+`listing_fn`을 주입받는 구조라, 답변이 오면 `fetch_listing` 내부만
+채우고 `run()`/`download()`는 그대로 재사용한다.
+
+**검증**: `tests/test_collect_kreri.py`(신규 8건) — 가짜
+`listing_fn`/`get_with_retry`로 다운로드 성공, 인증 오류 즉시 중단,
+일시적 오류 건너뛰고 계속, 스키마 오류 기록 후 종료 코드 3, 재실행
+시 이미 받은 URL은 건너뛰고 실패했던 URL만 재시도하는 멱등성을
+검증. 전체 스위트 661 passed, 회귀 없음.
+
