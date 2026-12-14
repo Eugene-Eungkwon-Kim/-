@@ -9,7 +9,7 @@
 
 ```powershell
 git fetch origin
-git checkout claude/avm-2a9nfh
+git checkout claude/mobile-file-organization-AuPIl
 git pull
 pip install pandas numpy scikit-learn lightgbm xgboost duckdb
 ```
@@ -19,6 +19,13 @@ pip install pandas numpy scikit-learn lightgbm xgboost duckdb
 `loan4u_avm_data` 폴더(비어 있지 않아야 함)의 경로를 `--data-root`로 넘긴다. 예:
 `<드라이브>:\loan4u_avm_data`. 환경변수 `AVM_DATA_ROOT`는 `--data-root` 대신 쓸 수 없고,
 이 CLI는 항상 인자를 요구한다. 드라이브 문자는 어디든 상관없다(E: 전용 아님).
+
+Codex가 2026-10-23 PC에서 확인한 위치(읽기만 함, 이후 바뀌었을 수 있음): 데이터 루트가 드라이브
+바로 밑이 아니라 `E:\DATA_ACTIVE\loan4u_avm_data`이고, 그 아래
+`phase_A_migration_20260907_175713\npl_avm_integrated.db`와
+`auction_precedents_delta_onbid-official-20261023-v1.sqlite`가 있었다. 둘 다 경매·NPL 계열 이름이라
+실거래(RTMS) 테이블인지는 `inspect_columns.py`로 먼저 확인한다. `data_locator.py`의 자동 탐색은
+드라이브 바로 밑과 그 한 단계 아래 폴더(`E:\DATA_ACTIVE\loan4u_avm_data` 같은 배치)까지 찾는다.
 
 ## 3. 실제 CSV의 컬럼 확인
 

@@ -49,12 +49,30 @@ def is_data_root(path: Path) -> bool:
     return path.name == MARKER_DIRNAME and path.is_dir() and any(path.iterdir())
 
 
-def _scan(roots: Iterable[Path]) -> list[Path]:
+def _readable_data_root(path: Path) -> bool:
+    # Windows 드라이브 루트의 System Volume Information 등은 stat 자체가 PermissionError.
+    try:
+        return is_data_root(path)
+    except OSError:
+        return False
+
+
+def _children(root: Path) -> list[Path]:
+    try:
+        return list(root.iterdir())
+    except OSError:
+        return []
+
+
+def _scan(roots: Iterable[Path]) -> list[tuple[Path, Path]]:
+    """(스캔 루트, 찾은 데이터 루트) 쌍. 실제 배치가 `E:\\DATA_ACTIVE\\loan4u_avm_data`
+    처럼 한 단계 아래인 경우가 있어 루트 바로 밑과 그 하위 폴더 한 단계까지만 본다."""
     found = []
     for root in roots:
-        candidate = root / MARKER_DIRNAME
-        if is_data_root(candidate):
-            found.append(candidate)
+        for base in (root, *_children(root)):
+            candidate = base / MARKER_DIRNAME
+            if _readable_data_root(candidate):
+                found.append((root, candidate))
     return found
 
 
@@ -106,5 +124,7 @@ def resolve_data_root(
         raise DataRootNotFoundError(
             f"{MARKER_DIRNAME} 를 찾지 못했습니다. 시도한 경로: {scan_roots}"
         )
-    chosen = found[0] if len(found) == 1 else _pick_newest(found)
-    return Resolution(root=chosen, source="scan", drive=_drive_letter(chosen.parent))
+    paths = [candidate for _, candidate in found]
+    chosen = paths[0] if len(paths) == 1 else _pick_newest(paths)
+    scan_root = next(root for root, candidate in found if candidate == chosen)
+    return Resolution(root=chosen, source="scan", drive=_drive_letter(scan_root))
