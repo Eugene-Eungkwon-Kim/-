@@ -125,15 +125,24 @@ Comprehensive performance benchmarks have been established for the maars-web API
 - **Watch**: p95 latency increase 5-20% vs baseline
 
 ### Integration with CI/CD
-Recommended: Add performance regression test to CI pipeline
-```bash
-npm test -- --run src/server/__tests__/performance.spec.ts
-```
+Already active: `.github/workflows/test.yml` runs `npm run test:ci` (full
+`vitest run`) on every push/PR, which includes this spec file by default
+(no exclusion in `vitest.config.ts`) — so every PR already re-runs these
+`expect().toBeLessThan()` checks against real PostgreSQL + Redis services.
+Confirmed in a recent CI run (`Performance Benchmarks (Day 12 - Task E,
+δ=800)` passing alongside the other 53 test files).
 
 ## Environment Details
 
+> **Update**: the conditions below describe the original 2026-07-03 baseline
+> capture. CI (`.github/workflows/test.yml`) has since moved to a real
+> `postgres:14-alpine` service (`src/db/__tests__/testDatabase.ts` connects
+> via `pg.Pool`, not SQLite), so every CI run already measures against
+> Postgres, not in-memory SQLite. The numbers above have not been
+> re-baselined against that service — see "Baseline Updates" in Next Steps.
+
 ### Test Environment
-- **Database**: SQLite in-memory (`:memory:`)
+- **Database**: SQLite in-memory (`:memory:`) at original baseline capture; CI now uses PostgreSQL (see note above)
 - **Node.js Version**: Latest LTS
 - **Fastify Version**: Latest (configured in package.json)
 - **Machine**: Standard test environment with typical specs
@@ -164,11 +173,11 @@ Performance testing currently covers:
 
 ## Next Steps
 
-1. **Integration**: Integrate performance tests into CI/CD pipeline
+1. ~~**Integration**: Integrate performance tests into CI/CD pipeline~~ — done; see "Integration with CI/CD" above.
 2. **Baseline Updates**: Update baselines after each major feature addition
 3. **Production Profiling**: Monitor real-world performance in staging environment
 4. **Scaling Tests**: Plan load tests with 100+ concurrent users
-5. **Database Migration**: Evaluate production database options (PostgreSQL, MySQL)
+5. ~~**Database Migration**: Evaluate production database options (PostgreSQL, MySQL)~~ — `test.yml`'s CI now runs against a real `postgres:14-alpine` service rather than only SQLite in-memory; the "Database Scaling" baseline caveat above still applies to production-scale concurrent-write behavior, which this CI service doesn't stress-test.
 
 ---
 
