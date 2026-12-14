@@ -6,8 +6,10 @@
 문서가 스스로 적어둔 상·하한 범위를 지켰는지 확인한 뒤, avm_project의
 GRADE_COLORS 체계(적정/확인필요/편차주의/추가확인)로 등급을 매긴다.
 
-실제 샘플 1건(Pepper-0001)을 기준으로 만들었다 — 다른 사례에서 레이블이나
-산식이 다르게 나타나면 이 파일의 패턴을 그에 맞게 넓혀야 한다.
+실제 샘플 1건(Pepper-0001)을 기준으로 만들었다 — 레이블 문구의 사소한 변형
+(①②③ 대신 (1)(2)(3)·1)2)3)·1.2.3., 단어 사이 공백 유무, 동의어)에는
+아래 _flex/_numbered로 대응하지만, 산식 구조 자체가 다른 서식은 여전히
+새 샘플을 보고 패턴을 넓혀야 한다.
 """
 
 from __future__ import annotations
@@ -26,6 +28,26 @@ REQUIRED_SECTION_KEYWORDS = [
 
 _WON = r"([\d,]+)\s*원"
 _PCT = r"([\d.]+)\s*%"
+_CIRCLED_DIGIT = {1: "①", 2: "②", 3: "③", 4: "④", 5: "⑤"}
+
+
+def _flex(label: str) -> str:
+    """리터럴 레이블을 정규식으로 바꾸되, 단어 사이 공백은 있어도 없어도
+    맞도록 \\s*로 느슨하게 둔다 ("거래사례 기준 시장가치" ~ "거래사례기준시장가치")."""
+    return r"\s*".join(re.escape(word) for word in label.split())
+
+
+def _numbered(n: int, rest: str) -> list[str]:
+    """①②③ 같은 원문자 번호 표기의 흔한 변형들을 전부 후보로 만든다
+    (①, (1), 1), 1. 등 — 문서마다 이 표기만 다르고 뒤의 레이블은 같은 경우가 많다)."""
+    circled = _CIRCLED_DIGIT.get(n, str(n))
+    rest_pat = _flex(rest)
+    return [
+        rf"{circled}\s*{rest_pat}",
+        rf"\({n}\)\s*{rest_pat}",
+        rf"{n}\)\s*{rest_pat}",
+        rf"{n}\.\s*{rest_pat}",
+    ]
 
 
 @dataclass
@@ -63,27 +85,42 @@ class ValidationIssue:
     severity: str  # GRADE_ORDER의 값 중 하나 (적정 제외, 문제가 있을 때만 생성됨)
 
 
-def _won(label: str, text: str) -> int:
-    m = re.search(re.escape(label) + r".{0,40}?" + _WON, text, re.DOTALL)
+def _first_match(patterns: list[str], suffix: str, text: str) -> re.Match | None:
+    """후보 정규식을 순서대로 시도해 처음 매치하는 것을 반환한다. 각 패턴은
+    이미 정규식이어야 한다 — 리터럴 레이블은 호출 쪽에서 _flex()로 감싼다."""
+    for pat in patterns:
+        m = re.search(pat + r".{0,40}?" + suffix, text, re.DOTALL)
+        if m:
+            return m
+    return None
+
+
+def _won(labels: str | list[str], text: str) -> int:
+    """labels: _flex()/_numbered()로 만든 정규식 후보(또는 그 리스트)."""
+    patterns = [labels] if isinstance(labels, str) else labels
+    m = _first_match(patterns, _WON, text)
     if not m:
-        raise ValueError(f"금액 항목을 찾을 수 없습니다: {label}")
+        raise ValueError(f"금액 항목을 찾을 수 없습니다 ({len(patterns)}개 후보 모두 실패): {patterns[0]}")
     return int(m.group(1).replace(",", ""))
 
 
-def _pct(label: str, text: str) -> float:
-    m = re.search(re.escape(label) + r".{0,40}?" + _PCT, text, re.DOTALL)
+def _pct(labels: str | list[str], text: str) -> float:
+    """labels: _flex()/_numbered()로 만든 정규식 후보(또는 그 리스트)."""
+    patterns = [labels] if isinstance(labels, str) else labels
+    m = _first_match(patterns, _PCT, text)
     if not m:
-        raise ValueError(f"비율 항목을 찾을 수 없습니다: {label}")
+        raise ValueError(f"비율 항목을 찾을 수 없습니다 ({len(patterns)}개 후보 모두 실패): {patterns[0]}")
     return float(m.group(1))
 
 
 def _comparable_base_price(text: str) -> int:
     """사례비교 산정은 '시장가치(기준가격)'가 아니라 별도 기준가격을 쓸 수 있다
-    (예: '거래사례 기준 시장가치'). 있으면 그걸, 없으면 시장가치로 대체한다."""
+    (예: '거래사례 기준 시장가치', '실거래 기준 시장가치'). 있으면 그걸,
+    없으면 시장가치로 대체한다."""
     try:
-        return _won("거래사례 기준 시장가치", text)
+        return _won([_flex("거래사례 기준 시장가치"), _flex("실거래 기준 시장가치")], text)
     except ValueError:
-        return _won("시장가치(기준가격)", text)
+        return _won(_flex("시장가치(기준가격)"), text)
 
 
 def extract_bid_price_figures(text: str) -> BidPriceFigures:
@@ -91,22 +128,25 @@ def extract_bid_price_figures(text: str) -> BidPriceFigures:
     ratio_m = re.search(r"적용\s*비율.{0,80}?=\s*([\d.]+)", text, re.DOTALL)
     if not ratio_m:
         raise ValueError("적용 비율(사례비교 산정)을 찾을 수 없습니다.")
-    adjusted_m = re.search(r"조정\s*낙찰가율\s*([\d.]+)\s*→", text)
+    adjusted_m = (
+        re.search(r"조정\s*낙찰가율\s*([\d.]+)\s*→", text)
+        or re.search(r"조정\s*낙찰가율\s*[:：]?\s*([\d.]+)", text)
+    )
     if not adjusted_m:
         raise ValueError("조정 낙찰가율을 찾을 수 없습니다.")
 
     return BidPriceFigures(
-        market_value=_won("시장가치(기준가격)", text),
-        regional_rate_price=_won("① 지역 낙찰가율 적용법", text),
-        regional_rate=_pct("적용 낙찰가율", text),
-        comparable_price=_won("② 사례비교 산정", text),
+        market_value=_won(_flex("시장가치(기준가격)"), text),
+        regional_rate_price=_won(_numbered(1, "지역 낙찰가율 적용법"), text),
+        regional_rate=_pct([_flex("적용 낙찰가율"), _flex("지역 낙찰가율")], text),
+        comparable_price=_won(_numbered(2, "사례비교 산정"), text),
         comparable_base_price=_comparable_base_price(text),
         comparable_ratio=float(ratio_m.group(1)),
         adjusted_rate=float(adjusted_m.group(1)),
-        final_price=_won("최종 산정가격", text),
-        reference_price=_won("공시가격", text),
-        upper_bound_pct=_pct("시장가치의", text),
-        lower_bound_pct=_pct("공시가격의", text),
+        final_price=_won([_flex("최종 산정가격"), _flex("최종 예상낙찰가"), _flex("최종 낙찰예상가격")], text),
+        reference_price=_won([_flex("공시가격"), _flex("공시지가")], text),
+        upper_bound_pct=_pct(_flex("시장가치의"), text),
+        lower_bound_pct=_pct([_flex("공시가격의"), _flex("공시지가의")], text),
     )
 
 

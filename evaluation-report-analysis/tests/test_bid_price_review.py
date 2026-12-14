@@ -111,6 +111,46 @@ def test_extract_bid_price_figures_raises_on_unrelated_text():
         pass
 
 
+def test_extract_tolerates_parenthesized_numbering_instead_of_circled():
+    """①②③ 대신 (1)(2)(3)을 쓰는 서식도 같은 값을 뽑아야 한다."""
+    variant = SAMPLE.replace("①", "(1)").replace("②", "(2)")
+    f = extract_bid_price_figures(variant)
+    assert f.regional_rate_price == 3_073_290_000
+    assert f.comparable_price == 2_827_000_000
+
+
+def test_extract_tolerates_missing_internal_spacing():
+    """단어 사이 공백이 없는 레이블("거래사례기준시장가치")도 찾아야 한다."""
+    variant = SAMPLE.replace("거래사례 기준 시장가치", "거래사례기준시장가치")
+    f = extract_bid_price_figures(variant)
+    assert f.comparable_base_price == 3_348_000_000
+
+
+def test_extract_tolerates_synonym_final_price_label():
+    """'최종 산정가격' 대신 '최종 예상낙찰가'를 쓰는 서식도 지원해야 한다."""
+    variant = SAMPLE.replace("최종 산정가격", "최종 예상낙찰가")
+    f = extract_bid_price_figures(variant)
+    assert f.final_price == 3_271_000_000
+
+
+def test_extract_tolerates_land_price_label_instead_of_apartment():
+    """아파트 공시가격 대신 토지 공시지가를 쓰는 서식도 지원해야 한다."""
+    variant = SAMPLE.replace("공시가격", "공시지가")
+    f = extract_bid_price_figures(variant)
+    assert f.reference_price == 2_329_000_000
+
+
+def test_extract_error_message_lists_how_many_candidates_failed():
+    """후보가 전부 실패하면 몇 개를 시도했는지가 에러 메시지에 남아야 한다
+    (디버깅 시 "①만 안 됐나 전부 안 됐나"를 바로 구분할 수 있게)."""
+    broken = SAMPLE.replace("공시가격", "그런거없음")
+    try:
+        extract_bid_price_figures(broken)
+        assert False, "ValueError를 기대했지만 발생하지 않음"
+    except ValueError as e:
+        assert "2개 후보 모두 실패" in str(e)
+
+
 def test_pipeline_through_real_pdf_extraction(tmp_path):
     """report_analyzer.extract_text()가 실제로 뽑아낸 텍스트로도 끝까지 동작하는지 확인.
     지금까지의 테스트는 전부 SAMPLE 문자열을 직접 넣었을 뿐, pdfplumber가 실제로
