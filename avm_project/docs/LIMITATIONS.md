@@ -829,3 +829,38 @@ temporal_split.py`와 글자 하나 다르지 않게 중복 정의하고 있던
 `temporal_split.temporal_split`과 동일 객체이고 분할 결과도 동일함을
 확인) 전부 통과. 전체 스위트 600 passed, 회귀 없음.
 
+## 23. `phase7_*.py`의 `F:/` 하드코딩 — "지금도 쓰는 코드인가" 확정 답변 (2026-12-14)
+
+DEV-1(§21)과 DEV-3(§22) 양쪽에서 `phase7_grounded_avm.py`/
+`phase7_match_engine.py`/`phase7_c_address_parser_v2.py`의 `F:/...`
+하드코딩을 `data_locator`로 안 바꾸고 보류한 이유가 "지금도 쓰는
+코드인지 미확인"(PR #16 §6 질문 7)이었다. 코드 분석만으로 확정
+가능한 질문이라 직접 조사했다.
+
+**결론: 레거시 — 지금은 안 쓰는 코드.** 근거:
+- 이 세 파일을 임포트/호출하는 코드가 저장소 어디에도 없다(`app/`,
+  `tests/`, `scripts/setup_cron_automation.*`, 크론 설정 전부 0건).
+  유일하게 참조하는 곳은 `import_onbid_csv.py`·`sync_from_external_drive.py`
+  의 주석("phase7_grounded_avm.py에서 확인된 실제 경로")과
+  `test_import_onbid_csv.py`의 테스트 데이터 형식 설명뿐 — 전부
+  "이 경로 형식을 참고해서 다른 걸 만들었다"는 역사적 각주지, 런타임
+  의존성이 아니다
+- 전용 테스트 파일이 없다
+- `git log --follow` 결과 세 파일 다 커밋 1개(`229dd68`,
+  2026-08-08)뿐이고 이후 수정 이력 없음 — `SESSION_21_COMPLETION_REPORT.md`
+  를 보면 2026-07-03 "Session 21"이라는 1회성 검증 실험(외장 DuckDB
+  비교사례 158,780건으로 그라운딩 기법이 순수 회귀보다 나은지 증명,
+  MAPE 9.40%/15.12% vs 66.64%)이었고, 그 보고서 자체가 "Phase 7"로
+  명명된 완료된 실험으로 기술한다
+- 같은 목적(실거래 비교사례로 추정치 보정)을 지금은
+  `app/avm/engine.py`의 `_find_comparables`가 외장 DuckDB 대신 앱
+  자체 DB(`Property`/`Appraisal`/`Auction`)로 대체하고 있다 —
+  `import_onbid_csv.py`가 그 대체 경로의 실제 배선이다(§2, §20-22의
+  OnBid/실데이터 작업이 이 흐름)
+
+**처리**: 코드는 그대로 두되(외장하드에 연결해 수동으로 돌리는 사람이
+있을 가능성까지는 배제 못 함 — 그래서 삭제는 안 함), 세 파일의
+`RTMS_DUCKDB` 줄 위에 이 결론을 한 줄 주석으로 남겨 같은 질문이 또
+나오지 않게 했다. `data_locator`로의 교체는 하지 않는다 — 아무도
+안 부르는 코드의 경로 탐색 로직을 고치는 건 효과가 없는 작업이다.
+

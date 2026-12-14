@@ -18,6 +18,10 @@ import numpy as np
 from pathlib import Path
 
 NPL_DB = "F:/NPL전례/avm_project/data/npl_avm.db"
+# Session 21(2026-07-03) 1회성 검증 실험의 잔재 — 호출하는 코드·테스트가
+# 없고, 같은 목적(실거래 비교사례로 추정치 보정)은 지금 app/avm/engine.py의
+# DB 네이티브 매칭이 대체한다. data_locator로 교체하지 않은 이유도 이것
+# (docs/LIMITATIONS.md §23, PR #16 §6 질문 7 확정 답변).
 RTMS_DUCKDB = "F:/loan4u_avm_data/loan4u_working_db/db/loan4u_rtms_comparable_mart.duckdb"
 RESULTS_DIR = Path("F:/NPL전례/avm_project/results")
 
