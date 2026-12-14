@@ -109,3 +109,42 @@ def test_extract_bid_price_figures_raises_on_unrelated_text():
         assert False, "ValueError를 기대했지만 발생하지 않음"
     except ValueError:
         pass
+
+
+def test_pipeline_through_real_pdf_extraction(tmp_path):
+    """report_analyzer.extract_text()가 실제로 뽑아낸 텍스트로도 끝까지 동작하는지 확인.
+    지금까지의 테스트는 전부 SAMPLE 문자열을 직접 넣었을 뿐, pdfplumber가 실제로
+    PDF에서 뽑아낸 텍스트(줄바꿈·공백이 달라질 수 있음)로는 한 번도 검증하지
+    않았다 — 이 테스트가 그 구간을 메운다."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    from reportlab.pdfgen import canvas
+
+    from report_analyzer import analyze, extract_text
+
+    # 기본 Helvetica는 한글을 지원하지 않아 글자가 깨져 추출된다(실제로 "n"
+    # 같은 글자로 치환됨) — CID 폰트를 등록해야 한글이 그대로 추출된다.
+    pdfmetrics.registerFont(UnicodeCIDFont("HYSMyeongJo-Medium"))
+
+    pdf_path = tmp_path / "review.pdf"
+    c = canvas.Canvas(str(pdf_path))
+    c.setFont("HYSMyeongJo-Medium", 10)
+    y = 800
+    for line in SAMPLE.splitlines():
+        c.drawString(72, y, line)
+        y -= 14
+        if y < 40:
+            c.showPage()
+            c.setFont("HYSMyeongJo-Medium", 10)
+            y = 800
+    c.save()
+
+    text = extract_text(pdf_path)
+    result = analyze(text, source=str(pdf_path))
+    assert any("예상낙찰가" in s.title for s in result.sections)
+    assert missing_sections([s.title for s in result.sections]) == []
+
+    figures = extract_bid_price_figures(text)
+    assert figures.final_price == 3_271_000_000
+    assert validate_calculations(figures) == []
+    assert grade([], missing=[]) == "적정"
