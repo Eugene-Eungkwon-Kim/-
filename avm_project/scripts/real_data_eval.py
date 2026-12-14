@@ -13,6 +13,7 @@ import argparse
 import contextlib
 import io
 import json
+import math
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Sequence
@@ -28,9 +29,11 @@ from sklearn.tree import DecisionTreeRegressor
 
 from data_locator import resolve_data_root
 from exceptions import DataValidationError
-from leakage_audit import audit_correlations, audit_feature_dependence, audit_group_overlap, audit_split_gap
+from leakage_audit import (CORR_THRESHOLD, DROP_R2_THRESHOLD, GROUP_OVERLAP_THRESHOLD, SPLIT_GAP_THRESHOLD,
+                           audit_correlations, audit_feature_dependence, audit_group_overlap, audit_split_gap)
 from prediction_metrics import relative_errors_pct
-from real_data_contract import development_rules, enforce, load_manifest, to_model_frame, validate_transactions
+from real_data_contract import (development_rules, enforce, load_manifest, numeric_series, to_model_frame,
+                                validate_transactions)
 from temporal_split import temporal_split
 
 R2_TARGET = 0.84
@@ -91,7 +94,7 @@ def _partition(frame: pd.DataFrame, time_col: str) -> tuple[pd.DataFrame, pd.Dat
 
 
 def _feature_frames(parts: Sequence[pd.DataFrame], features: Sequence[str]) -> list[pd.DataFrame]:
-    numeric = [part[list(features)].apply(pd.to_numeric, errors="coerce") for part in parts]
+    numeric = [part[list(features)].apply(numeric_series) for part in parts]
     if any(np.isinf(part.to_numpy(dtype=float, na_value=np.nan)).any() for part in numeric):
         raise DataValidationError("Infinite feature values")
     if numeric[0].isna().all().any():
@@ -100,21 +103,37 @@ def _feature_frames(parts: Sequence[pd.DataFrame], features: Sequence[str]) -> l
     return [pd.DataFrame(imputer.transform(part), columns=features, index=part.index) for part in numeric]
 
 
+AUDIT_DEFAULTS = {"correlation": CORR_THRESHOLD, "dependence": DROP_R2_THRESHOLD,
+                  "split_gap": SPLIT_GAP_THRESHOLD, "group_overlap": GROUP_OVERLAP_THRESHOLD}
+
+
+def resolve_audit_thresholds(overrides: dict[str, float] | None) -> tuple[dict[str, float], list[str]]:
+    overrides = overrides or {}
+    unknown = set(overrides) - set(AUDIT_DEFAULTS)
+    if unknown:
+        raise DataValidationError(f"Unknown audit thresholds {sorted(unknown)}; use {sorted(AUDIT_DEFAULTS)}")
+    if any(not math.isfinite(value) or value < 0 for value in overrides.values()):
+        raise DataValidationError("Audit thresholds must be finite and non-negative")
+    effective = {**AUDIT_DEFAULTS, **overrides}
+    return effective, sorted(name for name, value in effective.items() if value != AUDIT_DEFAULTS[name])
+
+
 def _leakage(parts: Sequence[pd.DataFrame], features: Sequence[str], target: str,
-             time_col: str, keys: Sequence[str]) -> list[dict]:
+             time_col: str, keys: Sequence[str], limits: dict[str, float]) -> list[dict]:
     train, val, test = parts
     development = pd.concat([train, val], ignore_index=True)
-    X = development[list(features)].apply(pd.to_numeric, errors="coerce")
+    X = development[list(features)].apply(numeric_series)
     if X.isna().any().any():
         raise DataValidationError("Leakage audits require complete development features")
     if len(X.columns) < 2 or len(X) < 10:
         raise DataValidationError("Leakage audits need two features and ten development rows")
     with contextlib.redirect_stdout(io.StringIO()):
-        flags = audit_correlations(development[[*features, target]], target)
-        flags += audit_feature_dependence(X, development[target])
-        flags += audit_split_gap(development, X, development[target], time_col)
+        flags = audit_correlations(development[[*features, target]], target, limits["correlation"])
+        flags += audit_feature_dependence(X, development[target], limits["dependence"])
+        flags += audit_split_gap(development, X, development[target], time_col, limits["split_gap"])
         for later, label in ((val, "train_val"), (test, "train_test")):
-            flags += [{**flag, "split": label} for flag in audit_group_overlap(train, later, list(keys))]
+            flags += [{**flag, "split": label}
+                      for flag in audit_group_overlap(train, later, list(keys), limits["group_overlap"])]
     return flags
 
 
@@ -141,37 +160,56 @@ def _score_models(parts: Sequence[pd.DataFrame], features: Sequence[str], target
 
 
 def evaluate_frame(frame: pd.DataFrame, target: str, time_col: str, key_cols: Sequence[str],
-                   features: Sequence[str], models: dict[str, Any] | None = None) -> dict[str, Any]:
+                   features: Sequence[str], models: dict[str, Any] | None = None,
+                   audit_thresholds: dict[str, float] | None = None) -> dict[str, Any]:
     _check_columns(frame, target, time_col, key_cols, features)
+    limits, overridden = resolve_audit_thresholds(audit_thresholds)
     frame = frame.copy().reset_index(drop=True)
-    frame[target] = pd.to_numeric(frame[target], errors="coerce")
+    frame[target] = numeric_series(frame[target])
     frame[time_col] = pd.to_datetime(frame[time_col], errors="coerce", utc=True)
     validation = validate_transactions(frame, development_rules(target, time_col, key_cols))
     enforce(validation)
     frame = frame.drop(index=list(validation.invalid_positions)).reset_index(drop=True)
     parts = _partition(frame, time_col)
-    flags = _leakage(parts, features, target, time_col, key_cols)
+    flags = _leakage(parts, features, target, time_col, key_cols, limits)
     report = {"data": {"rows": len(frame), "date_range": [str(frame[time_col].min()), str(frame[time_col].max())]},
               "validation": asdict(validation), "rules_source": "DEVELOPMENT_DEFAULTS_NOT_RUNBOOK",
-              "leakage": {"flags": flags}, "models": {}, "operational_validation": False}
+              "leakage": {"flags": flags, "thresholds": limits, "overridden": overridden},
+              "models": {}, "operational_validation": False}
     if flags:
-        report["gate"] = {"passed": False, "reasons": ["LEAKAGE_SUSPECTED"], "test_opened": False}
+        report["gate"] = {"passed": False, "reasons": ["LEAKAGE_SUSPECTED"], "test_opened": False,
+                          "provisional": bool(overridden)}
         return report
     scores = _score_models(parts, features, target, model_registry() if models is None else models)
     report["models"] = scores
     report["gate"] = {"passed": bool(scores) and all(not value["gate_reasons"] for value in scores.values()),
                       "reasons": [name for name, value in scores.items() if value["gate_reasons"]],
-                      "test_opened": True}
+                      "test_opened": True, "provisional": bool(overridden)}
     return report
 
 
 def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[str], *,
-        manifest: Path, table: str, features: Sequence[str]) -> dict[str, Any]:
+        manifest: Path, table: str, features: Sequence[str],
+        audit_thresholds: dict[str, float] | None = None) -> dict[str, Any]:
     root = resolve_data_root(str(data_root)).root.resolve()
     specs = [spec for spec in load_manifest(manifest) if spec.name == table]
     if len(specs) != 1 or not specs[0].path.resolve().is_relative_to(root):
         raise DataValidationError("Requested table must exist in the manifest and remain under the data root")
-    return evaluate_frame(to_model_frame(specs[0]), target, time_col, key_cols, features)
+    return evaluate_frame(to_model_frame(specs[0]), target, time_col, key_cols, features,
+                          audit_thresholds=audit_thresholds)
+
+
+def parse_threshold_args(items: Sequence[str]) -> dict[str, float]:
+    parsed: dict[str, float] = {}
+    for item in items:
+        name, separator, value = item.partition("=")
+        try:
+            parsed[name] = float(value)
+        except ValueError:
+            parsed = {}
+        if not name or not separator or not parsed:
+            raise DataValidationError(f"--audit-threshold expects NAME=VALUE, got {item!r}")
+    return parsed
 
 
 def main() -> int:
@@ -183,11 +221,14 @@ def main() -> int:
     parser.add_argument("--time-col", required=True)
     parser.add_argument("--key-cols", nargs="+", required=True)
     parser.add_argument("--features", nargs="+", required=True)
+    parser.add_argument("--audit-threshold", nargs="*", default=[], metavar="NAME=VALUE",
+                        help=f"진단용 감사 임계값 재지정({', '.join(AUDIT_DEFAULTS)}). 사용하면 결과는 provisional로 표시된다")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     try:
         report = run(args.data_root, args.target, args.time_col, args.key_cols,
-                     manifest=args.manifest, table=args.table, features=args.features)
+                     manifest=args.manifest, table=args.table, features=args.features,
+                     audit_thresholds=parse_threshold_args(args.audit_threshold))
     except DataValidationError as exc:
         print(str(exc))
         return 75

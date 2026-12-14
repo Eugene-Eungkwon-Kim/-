@@ -27,7 +27,7 @@ SPLIT_GAP_THRESHOLD = 0.10     # 랜덤-시간 분할 R² 격차 0.10 초과 = �
 GROUP_OVERLAP_THRESHOLD = 0.30  # 검증 구간 단지/필지 중복 비율 0.30 초과 = 누수 의심
 
 
-def audit_correlations(df: pd.DataFrame, target: str) -> list:
+def audit_correlations(df: pd.DataFrame, target: str, threshold: float = CORR_THRESHOLD) -> list:
     """검사 1: 타겟과 과도하게 상관된 특성 탐지."""
     print("\n[검사 1] 특성-타겟 상관 분석")
     print("-" * 60)
@@ -39,17 +39,17 @@ def audit_correlations(df: pd.DataFrame, target: str) -> list:
 
     corr = numeric.corr()[target].drop(target).abs().sort_values(ascending=False)
     for feat, c in corr.items():
-        mark = "🚨 누수의심" if c > CORR_THRESHOLD else ("⚠️ 높음" if c > 0.85 else "✅")
+        mark = "🚨 누수의심" if c > threshold else ("⚠️ 높음" if c > 0.85 else "✅")
         if c > 0.85:
             print(f"   {mark}  {feat}: |r|={c:.4f}")
-        if c > CORR_THRESHOLD:
+        if c > threshold:
             flags.append({"check": "correlation", "feature": feat, "value": float(c)})
     if not flags:
-        print(f"   ✅ 상관 {CORR_THRESHOLD} 초과 특성 없음")
+        print(f"   ✅ 상관 {threshold} 초과 특성 없음")
     return flags
 
 
-def audit_feature_dependence(X: pd.DataFrame, y: pd.Series) -> list:
+def audit_feature_dependence(X: pd.DataFrame, y: pd.Series, threshold: float = DROP_R2_THRESHOLD) -> list:
     """검사 2: 단일 특성 제거 시 R² 급락(=특정 특성에 의존) 탐지."""
     print("\n[검사 2] 단일 특성 제거 민감도 (누수 의존 탐지)")
     print("-" * 60)
@@ -63,15 +63,16 @@ def audit_feature_dependence(X: pd.DataFrame, y: pd.Series) -> list:
     for col in X.columns:
         reduced = cross_val_score(model, X.drop(columns=[col]), y, cv=cv, scoring="r2").mean()
         drop = base - reduced
-        if drop > DROP_R2_THRESHOLD:
+        if drop > threshold:
             print(f"   🚨 {col} 제거 시 R² {base:.4f} → {reduced:.4f} (Δ-{drop:.4f}) 단일 특성 과의존")
             flags.append({"check": "dependence", "feature": col, "r2_drop": float(drop)})
     if not flags:
-        print(f"   ✅ 단일 특성 제거로 {DROP_R2_THRESHOLD} 이상 급락하는 특성 없음")
+        print(f"   ✅ 단일 특성 제거로 {threshold} 이상 급락하는 특성 없음")
     return flags
 
 
-def audit_split_gap(df: pd.DataFrame, X: pd.DataFrame, y: pd.Series, time_col: str | None) -> list:
+def audit_split_gap(df: pd.DataFrame, X: pd.DataFrame, y: pd.Series, time_col: str | None,
+                    threshold: float = SPLIT_GAP_THRESHOLD) -> list:
     """검사 3: 랜덤 분할 vs 시간 분할 R² 격차 탐지."""
     print("\n[검사 3] 랜덤 분할 vs 시간 분할 격차")
     print("-" * 60)
@@ -91,8 +92,8 @@ def audit_split_gap(df: pd.DataFrame, X: pd.DataFrame, y: pd.Series, time_col: s
         gap = random_r2 - time_r2
         print(f"   시간 분할 R²:  {time_r2:.4f}")
         print(f"   격차: {gap:.4f}")
-        if gap > SPLIT_GAP_THRESHOLD:
-            print(f"   🚨 격차 {SPLIT_GAP_THRESHOLD} 초과 — 랜덤 분할이 미래 누수로 부풀려졌을 가능성")
+        if gap > threshold:
+            print(f"   🚨 격차 {threshold} 초과 — 랜덤 분할이 미래 누수로 부풀려졌을 가능성")
             flags.append({"check": "split_gap", "gap": float(gap)})
         else:
             print("   ✅ 격차 허용 범위")

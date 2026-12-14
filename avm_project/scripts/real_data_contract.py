@@ -18,6 +18,7 @@ except ImportError:
     from table_sources import DB_FORMATS, read_columns
 
 Rule = Callable[[pd.DataFrame], pd.Series]
+THOUSANDS_PATTERN = r"-?\d{1,3}(,\d{3})+(\.\d+)?"
 
 
 @dataclass(frozen=True)
@@ -114,11 +115,19 @@ def _read_source(spec: TableSpec) -> pd.DataFrame:
     return frame
 
 
+def numeric_series(series: pd.Series) -> pd.Series:
+    if pd.api.types.is_numeric_dtype(series):
+        return pd.to_numeric(series, errors="coerce")
+    text = series.astype("string").str.strip()
+    grouped = text.str.fullmatch(THOUSANDS_PATTERN).fillna(False).astype(bool)
+    return pd.to_numeric(text.mask(grouped, text.str.replace(",", "", regex=False)), errors="coerce")
+
+
 def to_model_frame(spec: TableSpec) -> pd.DataFrame:
     frame = _read_source(spec)[list(spec.columns)].rename(columns=spec.columns)
     for column, dtype in spec.dtypes.items():
         if dtype == "numeric":
-            frame[column] = pd.to_numeric(frame[column], errors="coerce")
+            frame[column] = numeric_series(frame[column])
         elif dtype == "datetime":
             frame[column] = pd.to_datetime(frame[column], errors="coerce", utc=True)
     return frame
