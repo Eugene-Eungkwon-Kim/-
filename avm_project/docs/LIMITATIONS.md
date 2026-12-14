@@ -829,3 +829,89 @@ temporal_split.py`와 글자 하나 다르지 않게 중복 정의하고 있던
 `temporal_split.temporal_split`과 동일 객체이고 분할 결과도 동일함을
 확인) 전부 통과. 전체 스위트 600 passed, 회귀 없음.
 
+## 23. `phase7_*.py`의 `F:/` 하드코딩 — "지금도 쓰는 코드인가" 확정 답변 (2026-12-14)
+
+DEV-1(§21)과 DEV-3(§22) 양쪽에서 `phase7_grounded_avm.py`/
+`phase7_match_engine.py`/`phase7_c_address_parser_v2.py`의 `F:/...`
+하드코딩을 `data_locator`로 안 바꾸고 보류한 이유가 "지금도 쓰는
+코드인지 미확인"(PR #16 §6 질문 7)이었다. 코드 분석만으로 확정
+가능한 질문이라 직접 조사했다.
+
+**결론: 레거시 — 지금은 안 쓰는 코드.** 근거:
+- 이 세 파일을 임포트/호출하는 코드가 저장소 어디에도 없다(`app/`,
+  `tests/`, `scripts/setup_cron_automation.*`, 크론 설정 전부 0건).
+  유일하게 참조하는 곳은 `import_onbid_csv.py`·`sync_from_external_drive.py`
+  의 주석("phase7_grounded_avm.py에서 확인된 실제 경로")과
+  `test_import_onbid_csv.py`의 테스트 데이터 형식 설명뿐 — 전부
+  "이 경로 형식을 참고해서 다른 걸 만들었다"는 역사적 각주지, 런타임
+  의존성이 아니다
+- 전용 테스트 파일이 없다
+- `git log --follow` 결과 세 파일 다 커밋 1개(`229dd68`,
+  2026-08-08)뿐이고 이후 수정 이력 없음 — `SESSION_21_COMPLETION_REPORT.md`
+  를 보면 2026-07-03 "Session 21"이라는 1회성 검증 실험(외장 DuckDB
+  비교사례 158,780건으로 그라운딩 기법이 순수 회귀보다 나은지 증명,
+  MAPE 9.40%/15.12% vs 66.64%)이었고, 그 보고서 자체가 "Phase 7"로
+  명명된 완료된 실험으로 기술한다
+- 같은 목적(실거래 비교사례로 추정치 보정)을 지금은
+  `app/avm/engine.py`의 `_find_comparables`가 외장 DuckDB 대신 앱
+  자체 DB(`Property`/`Appraisal`/`Auction`)로 대체하고 있다 —
+  `import_onbid_csv.py`가 그 대체 경로의 실제 배선이다(§2, §20-22의
+  OnBid/실데이터 작업이 이 흐름)
+
+**처리**: 코드는 그대로 두되(외장하드에 연결해 수동으로 돌리는 사람이
+있을 가능성까지는 배제 못 함 — 그래서 삭제는 안 함), 세 파일의
+`RTMS_DUCKDB` 줄 위에 이 결론을 한 줄 주석으로 남겨 같은 질문이 또
+나오지 않게 했다. `data_locator`로의 교체는 하지 않는다 — 아무도
+안 부르는 코드의 경로 탐색 로직을 고치는 건 효과가 없는 작업이다.
+
+## 24. `real_data_eval.py` CLI 종단 검증 — 실데이터 없이 합성 데이터로 사전 확인 (2026-12-14)
+
+DEV-2·DEV-3가 완성된 뒤에도 `python scripts/real_data_eval.py
+--data-root ... --manifest ...`(`docs/PC_REAL_DATA_RUN.md`에 적힌
+그 명령)를 argparse부터 끝까지 실제로 실행해 본 적은 없었다 —
+단위 테스트(`test_real_data_eval.py`, `test_real_data_contract.py`)는
+개별 함수만 검증했다. 사용자가 PC에서 실데이터로 처음 돌려보다
+통합 버그를 만나는 상황을 막기 위해, 합성 Manifest+CSV로 CLI 전체
+경로를 먼저 돌려봤다.
+
+**결과**: 두 가지 시나리오 모두 정상 동작 확인.
+- 단지ID 풀이 작은(겹침 많은) 합성 데이터 → `group_overlap` 플래그로
+  `LEAKAGE_SUSPECTED`, 테스트셋 안 열고 종료(exit 3) — 설계대로.
+- 단지ID 풀을 충분히 키운 데이터 → 누수 플래그 없음, 7개 모델
+  (`linear`/`decision_tree`/`random_forest`/`gradient_boosting`/
+  `xgboost`/`lightgbm`/`voting`) 전부 학습·채점, 보고서 스키마가
+  문서와 정확히 일치.
+- Manifest의 테이블 경로가 `--data-root` 바깥을 가리키면 exit 75로
+  거부(`run()`의 `is_relative_to` 검사).
+
+**추가**: `tests/test_real_data_eval_cli.py`(신규) — 위 세 시나리오를
+`main()` 직접 호출(`sys.argv` 몽키패치)로 고정. 전체 스위트 653
+passed, 회귀 없음.
+
+## 25. kreri.re.kr 수집기 골격 — 자료 종류 확인 전 구현 가능한 부분만 (2026-12-14, DEV-4 일부)
+
+PR #16 명세의 DEV-4(kreri.re.kr 자료 수집기)는 "사이트가 403으로
+막혀 자료 종류를 모른다"는 이유로 차단 상태였다. 명세 자체가
+"자료 종류와 무관하게 확정 가능한 골격"을 미리 적어뒀으므로, 그
+부분만 `scripts/collect_kreri.py`로 구현했다.
+
+**구현한 것**: `ManifestEntry`, `download()`(`app/integrations/
+http_client.py`의 재시도·오류 분류 재사용), 매니페스트
+JSONL 기반 재개(이미 `status: ok`인 URL은 건너뜀), 종료 코드
+분류(CLAUDE.md 규약) — 0 전체 성공, 2 인증/차단 즉시 중단, 3
+스키마 오류 1건 이상(해당 건만 건너뛰고 계속), 75 목록 수집기
+미구현.
+
+**구현하지 않은 것**: `fetch_listing()`의 실제 HTML 파싱 로직 —
+PR #16 §6 질문 2(자료 종류: 통계표/연구보고서) 답변 전까지는 사이트
+구조를 모르고 셀렉터를 짜는 추측을 하지 않는다. 호출하면
+`NotImplementedError`(종료 코드 75)만 던진다. `run()`이
+`listing_fn`을 주입받는 구조라, 답변이 오면 `fetch_listing` 내부만
+채우고 `run()`/`download()`는 그대로 재사용한다.
+
+**검증**: `tests/test_collect_kreri.py`(신규 8건) — 가짜
+`listing_fn`/`get_with_retry`로 다운로드 성공, 인증 오류 즉시 중단,
+일시적 오류 건너뛰고 계속, 스키마 오류 기록 후 종료 코드 3, 재실행
+시 이미 받은 URL은 건너뛰고 실패했던 URL만 재시도하는 멱등성을
+검증. 전체 스위트 661 passed, 회귀 없음.
+

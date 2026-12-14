@@ -60,12 +60,40 @@ Comprehensive performance benchmarks have been established for the maars-web API
   - Success Rate: 100%
   - **Analysis**: Write operations maintain good performance under moderate concurrent load.
 
+### Update (2026-12-14): measured against real PostgreSQL + Redis in CI
+
+The baselines above were captured 2026-07-03 against SQLite in-memory and never
+re-measured after CI moved to `postgres:14-alpine` + `redis:7-alpine`
+(`.github/workflows/test.yml`). These numbers are read straight from 3 recent
+`test (20.x)` CI job logs on the default branch (runs `49236112902`,
+`49234673904`, `49234495863`, all 2026-12-14) — a shared GitHub-hosted runner,
+noisier than a dedicated benchmark machine, so treat the spread as the real
+signal rather than any single run.
+
+| Endpoint | Scenario | p50 (ms) | p95 (ms) | Throughput (req/s) | Error Rate |
+|----------|----------|----------|----------|---------------------|------------|
+| POST /api/users (registration) | 10 concurrent, 20 total | 711–897 | 715–904 | 11.6–14.6 | 0% |
+| POST /api/auth/login | 3 concurrent, 6 total | 69–97 | 206–270 | 22.1–28.9 | 50% (rate limiter, expected — see E2 above) |
+| GET /api/users/:userId | 10 concurrent, 20 total | 5.6–7.1 | 16.2–24.2 | 625–872 | 0% |
+| POST /api/loans | 5 concurrent, 15 total | 6.3–9.2 | 19.8–26.0 | 333–443 | 0% |
+
+**Reading this against the 2026-07-03 SQLite baseline**: registration p50 is
+slower (~711-897ms vs ~483ms) — expected, a real Postgres round-trip over the
+network costs more than an in-process SQLite call, and it's still well inside
+the documented `<1000ms` target. The bigger change is profile/loan queries:
+these were sub-10ms against in-memory SQLite but now sit at 5.6-9.2ms p50 /
+16-26ms p95 against real Postgres — still fast in absolute terms, but the
+"Database Efficiency" claim under Strengths below was specifically about
+SQLite and no longer describes what CI actually measures. Login's 50% error
+rate is unchanged and still the rate limiter doing its job (E2 above), not a
+regression.
+
 ## Performance Characteristics
 
 ### Strengths
-✅ **Read Operations**: Profile and portfolio queries show sub-10ms response times even under concurrent load  
-✅ **Write Performance**: Loan and transaction recording maintains <5ms latency at p50  
-✅ **Database Efficiency**: SQLite in-memory database proves sufficient for small-to-medium workloads  
+✅ **Read Operations**: Profile and portfolio queries show sub-10ms response times at original SQLite baseline; against real Postgres (current CI) they run 5.6-9.2ms p50 / 16-26ms p95 — still fast, no longer sub-10ms across the board (see "Update (2026-12-14)" above)  
+✅ **Write Performance**: Loan and transaction recording maintained <5ms latency at p50 against SQLite; against real Postgres it's 6.3-9.2ms p50 (see "Update (2026-12-14)" above)  
+✅ **Database Efficiency**: SQLite in-memory database proved sufficient for small-to-medium workloads at original baseline (2026-07-03); CI now measures against real PostgreSQL instead — see "Update (2026-12-14)" above for current numbers  
 ✅ **Concurrency Handling**: System handles 5-10 concurrent requests without significant degradation  
 
 ### Observations
@@ -125,15 +153,24 @@ Comprehensive performance benchmarks have been established for the maars-web API
 - **Watch**: p95 latency increase 5-20% vs baseline
 
 ### Integration with CI/CD
-Recommended: Add performance regression test to CI pipeline
-```bash
-npm test -- --run src/server/__tests__/performance.spec.ts
-```
+Already active: `.github/workflows/test.yml` runs `npm run test:ci` (full
+`vitest run`) on every push/PR, which includes this spec file by default
+(no exclusion in `vitest.config.ts`) — so every PR already re-runs these
+`expect().toBeLessThan()` checks against real PostgreSQL + Redis services.
+Confirmed in a recent CI run (`Performance Benchmarks (Day 12 - Task E,
+δ=800)` passing alongside the other 53 test files).
 
 ## Environment Details
 
+> **Update**: the conditions below describe the original 2026-07-03 baseline
+> capture. CI (`.github/workflows/test.yml`) has since moved to a real
+> `postgres:14-alpine` service (`src/db/__tests__/testDatabase.ts` connects
+> via `pg.Pool`, not SQLite), so every CI run already measures against
+> Postgres, not in-memory SQLite. Re-baselined 2026-12-14 against that
+> service — see "Update (2026-12-14)" under Baseline Measurements above.
+
 ### Test Environment
-- **Database**: SQLite in-memory (`:memory:`)
+- **Database**: SQLite in-memory (`:memory:`) at original baseline capture; CI now uses PostgreSQL (see note above)
 - **Node.js Version**: Latest LTS
 - **Fastify Version**: Latest (configured in package.json)
 - **Machine**: Standard test environment with typical specs
@@ -164,11 +201,11 @@ Performance testing currently covers:
 
 ## Next Steps
 
-1. **Integration**: Integrate performance tests into CI/CD pipeline
-2. **Baseline Updates**: Update baselines after each major feature addition
+1. ~~**Integration**: Integrate performance tests into CI/CD pipeline~~ — done; see "Integration with CI/CD" above.
+2. ~~**Baseline Updates**: Update baselines after each major feature addition~~ — done 2026-12-14 against real Postgres+Redis in CI, see "Update (2026-12-14)" above. Next update should follow the next major feature addition, same as this item always said.
 3. **Production Profiling**: Monitor real-world performance in staging environment
 4. **Scaling Tests**: Plan load tests with 100+ concurrent users
-5. **Database Migration**: Evaluate production database options (PostgreSQL, MySQL)
+5. ~~**Database Migration**: Evaluate production database options (PostgreSQL, MySQL)~~ — `test.yml`'s CI now runs against a real `postgres:14-alpine` service rather than only SQLite in-memory; the "Database Scaling" baseline caveat above still applies to production-scale concurrent-write behavior, which this CI service doesn't stress-test.
 
 ---
 
