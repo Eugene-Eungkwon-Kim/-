@@ -8,6 +8,9 @@ import pandas as pd
 from pathlib import Path
 import json
 from unittest.mock import Mock, patch
+import sys
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
 
 class TestDataPipelineIntegration:
@@ -309,7 +312,7 @@ class TestErrorHandlingIntegration:
 
     def test_validation_error_propagation(self):
         """Test validation error propagation"""
-        from avm_project.exceptions import InvalidInputError
+        from exceptions import InvalidInputError
 
         try:
             raise InvalidInputError("Invalid area_sqm")
@@ -318,7 +321,7 @@ class TestErrorHandlingIntegration:
 
     def test_model_error_handling(self):
         """Test model error handling"""
-        from avm_project.exceptions import ModelNotFoundError
+        from exceptions import ModelNotFoundError
 
         try:
             raise ModelNotFoundError("Model not found")
@@ -327,7 +330,7 @@ class TestErrorHandlingIntegration:
 
     def test_prediction_error_handling(self):
         """Test prediction error handling"""
-        from avm_project.exceptions import PredictionError
+        from exceptions import PredictionError
 
         try:
             raise PredictionError("Prediction failed")
@@ -336,7 +339,7 @@ class TestErrorHandlingIntegration:
 
     def test_multiple_error_types(self):
         """Test handling multiple error types"""
-        from avm_project.exceptions import (
+        from exceptions import (
             InvalidInputError,
             ModelNotFoundError,
             PredictionError
