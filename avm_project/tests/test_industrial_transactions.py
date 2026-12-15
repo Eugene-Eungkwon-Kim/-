@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from app.integrations.http_client import AuthFetchError
 from app.integrations.korea_api_industrial import KoreaIndustrialTradeAPI
 
 SAMPLE_XML = """<?xml version="1.0" encoding="UTF-8"?>
@@ -84,7 +85,7 @@ class TestIndustrialXmlParsing:
 
     def test_error_response_raises_with_message(self):
         api = KoreaIndustrialTradeAPI(api_key="dummy")
-        with pytest.raises(RuntimeError, match="SERVICE KEY"):
+        with pytest.raises(AuthFetchError, match="SERVICE KEY"):
             api._parse_xml(ERROR_XML, sgg_code="11680")
 
 

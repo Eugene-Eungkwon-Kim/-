@@ -917,7 +917,7 @@ PR #16 §6 질문 2(자료 종류: 통계표/연구보고서) 답변 전까지�
 
 ---
 
-## 26. `exceptions.py`가 이름이 같은 서로 다른 두 모듈로 공존 — sys.path 순서에 좌우되는 잠복 결함 (2026-12-14, 미수정)
+## 26. `exceptions.py`가 이름이 같은 서로 다른 두 모듈로 공존 — sys.path 순서에 좌우되는 잠복 결함 (2026-12-14, 같은 날 수정 — 아래 '후속' 참고)
 
 `app/api/routes.py`의 불필요한 `sqlfunc` 중복 import를 pyflakes로 찾아
 제거한 뒤 회귀 확인 중 발견. 수정 대상이 아니어서 코드는 건드리지
@@ -986,3 +986,65 @@ DEV-1(§21)의 스캔은 드라이브 바로 밑(`E:\loan4u_avm_data`)만 확인
 **검증**: `tests/test_data_locator.py`에 4건 추가(한 단계 아래 발견 + 드라이브 문자, 두 단계
 아래는 미탐색, 접근 거부 폴더 건너뜀, 미연결 드라이브 건너뜀). 실제 Windows 드라이브로는
 검증하지 못했다 — 접근 거부는 `PermissionError`를 흉내 내서 확인했다.
+
+**후속 (같은 날 수정)**: 위에서 "두 파일 모두 실사용처가 있다"고 적었지만 다시 전수
+조사하니 루트 `avm_project/exceptions.py`의 사용처는 **그 모듈 자체를 검사하는 테스트뿐**
+이었다(`tests/test_exceptions.py` 36건, `tests/test_integration.py`의
+`TestErrorHandlingIntegration` 4건 — 모두 "던지면 잡힌다"만 확인). 운영 코드(`app/`,
+`scripts/`, `backend/`)는 0곳이고, 루트에만 있는 클래스(`ConfigurationError`,
+`PathError`, `DatabaseError`, `APIError`, `TimeoutError`, `UnauthorizedError`)도 아무도
+임포트하지 않는다. 그래서 루트 모듈과 `tests/test_exceptions.py`를 삭제하고, 통합 테스트
+4건은 실제 쓰이는 `scripts/exceptions.py`를 검사하도록 바꿨다. 이제 bare `exceptions`는
+어떤 실행 순서에서도 `scripts/exceptions.py` 하나만 가리킨다 — 예전에 3건 실패하던
+`test_api_server.py` + `test_backend_comparable_sales.py` 조합이 정순·역순 모두 통과.
+테스트 수가 36건 줄어드는 것은 의도된 결과다(검사 대상 모듈이 사라짐).
+
+---
+
+## 28. RTMS 수집기 오류 분류와 종료 코드 (2026-12-14, 수정됨)
+
+네 RTMS 수집기는 모든 실패를 `RuntimeError`로 던졌고, `collect_all_transactions.py`는
+"전부 실패면 1, 아니면 0"만 돌려줬다. 무인 실행(PC 미션, 월간 워크플로)에서 키 오류,
+서비스명 오류, 네트워크 일시 장애를 구분할 수 없었다. 응답 코드 03(데이터 없음 —
+거래가 없는 시군구·월)도 실패로 집계됐다.
+
+**수정**: `rtms_paging.parse_items()`가 data.go.kr 공통 응답 코드를 분류한다 — 00/03
+정상, 20~33 인증(키 미등록·만료·쿼터), 02/04/05 일시적, 그 밖(12 서비스 없음 등) 스키마.
+게이트웨이가 XML 대신 주는 인증 오류 봉투(`returnReasonCode`)와 평문 인증 오류도 인증으로
+본다. HTTP 401/403은 재시도 없이 인증, 429/5xx는 재시도 후 일시적, 그 밖의 HTTP 오류는
+스키마. 오류 메시지에는 서비스키가 실린 URL을 넣지 않는다(공용 `http_client`는 원 예외
+문자열을 그대로 싣기 때문에 RTMS 쪽은 자체 재시도 루프를 유지). 네 수집기에 복사돼 있던
+응답 코드 판정은 이 함수 하나로 합쳤다. `collect_all_transactions.py` 종료 코드: 0 정상
+(일시적 오류로 건너뛴 단위 포함), 2 인증/키 없음(즉시 중단), 3 스키마 오류 1건 이상.
+
+**같이 정리**: 토지 API 서비스명 `RTMSDataSvcLandTrade`와 응답 태그는 data.go.kr 데이터셋
+15126466 목록과 공개 호출 코드 3곳으로 교차확인했다(공식 명세 원문은 이 샌드박스에서
+접속 불가). 같은 코드들이 해제일(`cdealDay`)이 있으면 해제 거래로 보므로 `is_cancelled`도
+그렇게 바꿨다.
+
+**한계**: 응답 코드 표는 data.go.kr 공통 규약 기준이며, 실제 RTMS 응답으로는 아직 확인하지
+못했다(GitHub 시크릿 문제로 라이브 점검 불가). PC에서 실행하는 방법은
+`docs/KOREAN_REAL_ESTATE_DATA_COLLECTION.md` 부록에 있다.
+
+---
+
+## 29. `MILVUS_URI`를 Milvus Lite 파일로 설정하면 RAG 모듈 임포트가 실패하던 문제 (2026-12-15, 수정됨)
+
+전체 테스트를 **역순**으로 돌려 실행 순서 의존 결함을 찾다가 발견했다(정순 665 통과, 역순
+10 실패). `tests/test_rag_type_aware_evidence.py`는 단독 실행만으로도 3건 실패했고, 이 세션의
+변경 이전 커밋에서도 똑같이 실패했다 — 원래 있던 결함이다.
+
+**원인**: pymilvus는 **임포트 시점에** `MILVUS_URI` 환경변수를 서버 주소로 파싱하고, 로컬
+파일 경로(`*.db`)면 `ConnectionConfigException("Illegal uri")`를 던진다. 그런데 이 앱은 바로
+그 변수에 Milvus Lite 파일 경로를 넣도록 되어 있다(`app/avm/rag_pipeline.py`). 이 예외는
+`ImportError`가 아니라서 `rag_pipeline.py`의 `except ImportError`를 통과해 버린다 — 즉
+**운영에서 `MILVUS_URI=...\milvus_lite.db`를 설정하고 서버를 띄우면 RAG 모듈 임포트 자체가
+실패**한다(수정 전 코드로 재현 확인). 정순 전체 테스트에서는 앞선 테스트가 `MILVUS_URI` 없이
+pymilvus를 먼저 임포트해 둔 덕분에 가려져 있었다.
+
+**수정**: pymilvus를 임포트하는 동안만 `MILVUS_URI`를 환경에서 잠시 빼고 바로 되돌린다.
+pymilvus는 이 값을 임포트 때 한 번만 읽고, 실제 접속 주소는 `_init_milvus`가
+`MilvusClient(uri=...)`로 직접 넘기므로 부작용이 남지 않는다. 회귀 테스트는 새 인터프리터에서
+`MILVUS_URI`를 로컬 파일로 잡고 시작해 실제 `MilvusClient`가 만들어지는지 확인한다(같은
+프로세스에서는 pymilvus가 이미 임포트돼 있으면 재현되지 않기 때문). 수정 전 코드로는 이
+테스트가 실패하는 것도 확인했다.

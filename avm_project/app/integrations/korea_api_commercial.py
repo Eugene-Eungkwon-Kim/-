@@ -11,11 +11,8 @@ Endpoint: https://apis.data.go.kr/1613000/RTMSDataSvcNrgTrade/getRTMSDataSvcNrgT
 정책상 직접 열어보지 못했다 — 그래서 정확한 요청 파라미터명·필수값,
 응답 필드 태그명은 여전히 미검증이다.
 
-토지(RTMSDataSvcLandTrade 로 추정)는 여러 차례 검색해도 정확한 서비스
-코드 문자열을 확인할 소스를 찾지 못해 이번엔 만들지 않았다 — 확인 안
-된 문자열을 하드코딩하느니 안 만드는 편이 낫다는 판단을 유지한다.
-(참고: data.go.kr/data/15126466/openapi.do, "국토교통부_토지 매매
-실거래가 자료" — 데이터셋 자체는 존재를 확인했다.)
+토지(RTMSDataSvcLandTrade)는 korea_api_land.py 에 있고, 서비스명·태그
+확인 근거는 그 모듈 docstring에 있다.
 
 필드 태그명은 아파트/연립 API(korea_api.py, 실제 응답으로 검증됨)와
 공장/창고 API(korea_api_industrial.py)의 명명 관례를 그대로 확장한
@@ -31,7 +28,7 @@ from typing import Optional
 
 import requests
 
-from app.integrations.rtms_paging import fetch_all_pages, is_cancelled
+from app.integrations.rtms_paging import fetch_all_pages, is_cancelled, parse_items
 
 logger = logging.getLogger(__name__)
 
@@ -98,18 +95,8 @@ class KoreaCommercialTradeAPI:
         return [rec for xml in pages for rec in self._parse_xml(xml, sgg_code)]
 
     def _parse_xml(self, xml_text: str, sgg_code: str) -> list[CommercialTransactionRecord]:
-        try:
-            root = ET.fromstring(xml_text)
-        except ET.ParseError as e:
-            raise RuntimeError(f"XML 파싱 오류: {e}") from e
-
-        result_code = root.findtext(".//resultCode", "")
-        if result_code not in ("00", "000"):
-            result_msg = root.findtext(".//resultMsg", "")
-            raise RuntimeError(f"API 오류 응답: {result_code} - {result_msg}")
-
         records = []
-        for item in root.findall(".//item"):
+        for item in parse_items(xml_text):
             rec = self._parse_item(item, sgg_code)
             if rec:
                 records.append(rec)

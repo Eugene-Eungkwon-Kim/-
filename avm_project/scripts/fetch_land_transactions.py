@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """토지 매매 실거래가 수집.
 
-Endpoint(후보): RTMSDataSvcLandTrade — 서비스 코드가 미확정이라는 점과
-확인 방법은 app/integrations/korea_api_land.py 의 모듈 docstring에 있다.
-네트워크가 열린 환경에서 처음 실행할 때는 --debug 를 켜서 원본 XML을 먼저
+Endpoint: RTMSDataSvcLandTrade — 확인 근거는 app/integrations/korea_api_land.py
+의 모듈 docstring에 있다. 처음 실행할 때는 --debug 를 켜서 원본 XML을 먼저
 확인할 것.
 
 사용 예:

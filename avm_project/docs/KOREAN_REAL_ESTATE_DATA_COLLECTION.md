@@ -811,12 +811,39 @@ python scripts/collect_all_transactions.py --sgg 11680 --year 2025 --month 12 \
 | `--debug` | 원본 XML 응답을 로그로 남김 — **첫 실행 시 필수** |
 
 동작 원칙:
-- 한 유형의 API 실패는 그 유형만 `호출실패`로 집계되고 나머지는 계속 수집된다.
+- 한 유형의 API 실패는 그 유형만 집계되고 나머지는 계속 수집된다. 일시적 오류(네트워크,
+  429, 5xx, 응답 코드 02/04/05)는 `호출실패`, 서비스명·응답 구조 문제(응답 코드 12 등,
+  XML 깨짐)는 `스키마` 열에 센다. 응답 코드 03(데이터 없음)은 오류가 아니다.
+- 인증 오류(HTTP 401/403, 응답 코드 20~33: 키 미등록·만료·쿼터 초과)는 다음 호출도
+  똑같이 실패하므로 그 자리에서 전체를 멈춘다.
 - 재실행해도 같은 거래는 `transaction_key` 로 걸러져 두 번 쌓이지 않는다.
-- 토지 서비스 코드(`RTMSDataSvcLandTrade`)와 4개 유형의 응답 필드 태그명은
-  라이브 미검증이다 — `docs/LIMITATIONS.md` §8, §12 참고. 오류 응답이 나면
-  data.go.kr 마이페이지의 활용신청 내역에서 서비스명을 확인해
-  `app/integrations/korea_api_land.py` 의 `SERVICE` 상수를 맞춘다.
+- 토지 서비스명(`RTMSDataSvcLandTrade`)과 태그명은 공개 호출 코드 3곳으로 교차확인했다
+  (`app/integrations/korea_api_land.py` docstring). 공식 명세 원문은 아직 못 봤으므로
+  첫 실행은 `--debug` 로 원본 XML을 확인한다.
+
+종료 코드 (CLAUDE.md 규약):
+
+| 코드 | 의미 | 다음 행동 |
+|---|---|---|
+| 0 | 정상 (일시적 오류로 일부 건너뛴 경우 포함 — 요약표의 `호출실패`) | 나중에 같은 명령을 다시 실행하면 빠진 것만 채워진다 |
+| 2 | 인증 오류 또는 키 환경변수 없음 | 키 값·활용신청 승인 여부·쿼터 확인. 재시도 무의미 |
+| 3 | 스키마 오류 1건 이상 | `[FAIL:schema_errors]` 로그와 `--debug` 원본 XML을 보고 코드 수정 |
+
+### PC에서 실행 (GitHub Actions 우회)
+
+GitHub 계정의 Actions 시크릿이 빈 값으로 읽히는 문제(GitHub 측 버그, 지원 요청 중) 때문에
+`rtms_live_probe.yml` 의 실수집 단계는 계속 `skipped` 다. 키를 PC의 `avm_project\.env` 에 두면
+같은 점검을 PC에서 바로 할 수 있다 — `.env` 는 git에 올라가지 않는다.
+
+```powershell
+cd avm_project
+# .env 파일에 한 줄: DATAGOVKR_DECODING_KEY=<data.go.kr 일반 인증키(Decoding)>
+python scripts\collect_all_transactions.py --sgg 11680 --year 2025 --month 11 --debug
+echo $LASTEXITCODE
+```
+
+결과(요약표, 종료 코드, `--debug` 로그 앞부분)를 그대로 세션에 붙이면 된다. 키 값은 붙이지
+않는다 — 로그의 키는 `serviceKey=***` 로 가려져 나온다.
 
 유형별 단독 실행 스크립트: `fetch_transactions_parallel.py`(주거용, 병렬·체크포인트),
 `fetch_industrial_transactions.py`, `fetch_commercial_transactions.py`,

@@ -23,7 +23,7 @@ from typing import Optional
 
 import requests
 
-from app.integrations.rtms_paging import fetch_all_pages, is_cancelled
+from app.integrations.rtms_paging import fetch_all_pages, is_cancelled, parse_items
 
 logger = logging.getLogger(__name__)
 
@@ -171,20 +171,7 @@ class KoreaLandAPI:
         """XML 응답 파싱 → TransactionRecord 리스트"""
 
         records = []
-        try:
-            root = ET.fromstring(xml_text)
-        except ET.ParseError as e:
-            raise RuntimeError(f"XML 파싱 오류: {e}") from e
-
-        # 응답 코드 확인
-        result_code = root.findtext(".//resultCode", "")
-        if result_code not in ("00", "000"):
-            result_msg = root.findtext(".//resultMsg", "")
-            raise RuntimeError(f"API 오류 응답: {result_code} - {result_msg}")
-
-        items = root.findall(".//item")
-
-        for item in items:
+        for item in parse_items(xml_text):
             try:
                 rec = self._parse_item(item, sgg_code, property_type)
                 if rec:
