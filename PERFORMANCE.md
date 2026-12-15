@@ -225,13 +225,29 @@ Performance testing currently covers:
 - ✅ Loan operations (creation + portfolio query)
 - ✅ Transaction recording
 - ✅ Database characteristics under load
+- ✅ Extended/scaling load (100+ concurrent users, production-sized connection pool)
 
 ## Next Steps
 
 1. ~~**Integration**: Integrate performance tests into CI/CD pipeline~~ — done; see "Integration with CI/CD" above.
 2. ~~**Baseline Updates**: Update baselines after each major feature addition~~ — done 2026-12-14 against real Postgres+Redis in CI, see "Update (2026-12-14)" above. Next update should follow the next major feature addition, same as this item always said.
 3. **Production Profiling**: Monitor real-world performance in staging environment
-4. **Scaling Tests**: Plan load tests with 100+ concurrent users
+4. ~~**Scaling Tests**: Plan load tests with 100+ concurrent users~~ — done
+   2026-12-14: added `E6: Extended Load / Scaling Test` to
+   `performance.spec.ts`, with its own connection pool sized like
+   production (`max: 20`, vs. the shared test pool's `max: 5` the other
+   scenarios use — see the comment on that block for why).
+
+   | Scenario | p50 | p95 | Throughput | Error rate |
+   |---|---|---|---|---|
+   | 100 concurrent registrations, 150 total | 707-1015ms | 1626-2365ms | 38-57 req/s | 0% |
+   | 100 concurrent profile reads, 200 total | 38-52ms | 67-104ms | 1239-1833 req/s | 0% |
+
+   (Range reflects two separate runs in this environment, not a CI
+   measurement — expect it to vary by hardware same as the other numbers
+   in this doc.) No errors at either endpoint under 100+ concurrency;
+   registration throughput roughly keeps pace with the 10-concurrent
+   figure (28-29 req/s) rather than collapsing, and reads scale further.
 5. ~~**Database Migration**: Evaluate production database options (PostgreSQL, MySQL)~~ — `test.yml`'s CI now runs against a real `postgres:14-alpine` service rather than only SQLite in-memory; the "Database Scaling" baseline caveat above still applies to production-scale concurrent-write behavior, which this CI service doesn't stress-test.
 
 ---
