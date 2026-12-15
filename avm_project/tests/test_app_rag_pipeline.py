@@ -268,3 +268,23 @@ class TestDbIngest:
         assert rows[0].address_sido == "서울"
         assert rows[0].address_sigungu == "강남구"
         assert rows[0].trade_amount == 500_000_000  # 5억(만원 -> 원 변환)
+
+
+class TestMilvusUriAtProcessStart:
+    def test_local_milvus_uri_set_before_start_still_gives_vector_client(self, tmp_path):
+        # 같은 프로세스에서는 pymilvus 가 이미 임포트돼 있으면 재현되지 않으므로 새 인터프리터로 확인한다.
+        import os
+        import subprocess
+
+        code = (
+            "import os, sys; sys.path.insert(0, '.');"
+            "import app.avm.rag_pipeline as r;"
+            "assert os.environ['MILVUS_URI'].endswith('fresh.db');"
+            "print(type(r.RAGPipeline().collection).__name__)"
+        )
+        env = {**os.environ, "MILVUS_URI": str(tmp_path / "fresh.db")}
+        result = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parent.parent,
+                                env=env, capture_output=True, text=True, timeout=120)
+
+        assert result.returncode == 0, result.stderr[-2000:]
+        assert result.stdout.strip().splitlines()[-1] == "MilvusClient"

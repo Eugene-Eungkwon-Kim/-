@@ -24,11 +24,23 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-try:
-    from pymilvus import MilvusClient
-    _MILVUS_AVAILABLE = True
-except ImportError:  # pragma: no cover - 환경 의존
-    _MILVUS_AVAILABLE = False
+def _import_milvus_client() -> Optional[type]:
+    # pymilvus 는 임포트 시점에 MILVUS_URI 를 서버 주소로 파싱하고, 우리가 이 변수에 넣는
+    # Milvus Lite 파일 경로(*.db)를 "Illegal uri" 로 거부한다. 임포트 동안만 숨긴다 —
+    # 실제 접속 주소는 _init_milvus 가 MilvusClient(uri=...) 로 직접 넘긴다.
+    saved = os.environ.pop("MILVUS_URI", None)
+    try:
+        from pymilvus import MilvusClient as client_cls
+        return client_cls
+    except ImportError:  # pragma: no cover - 환경 의존
+        return None
+    finally:
+        if saved is not None:
+            os.environ["MILVUS_URI"] = saved
+
+
+MilvusClient = _import_milvus_client()
+_MILVUS_AVAILABLE = MilvusClient is not None
 
 try:
     from openai import OpenAI

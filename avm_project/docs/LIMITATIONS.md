@@ -1025,3 +1025,26 @@ DEV-1(§21)의 스캔은 드라이브 바로 밑(`E:\loan4u_avm_data`)만 확인
 **한계**: 응답 코드 표는 data.go.kr 공통 규약 기준이며, 실제 RTMS 응답으로는 아직 확인하지
 못했다(GitHub 시크릿 문제로 라이브 점검 불가). PC에서 실행하는 방법은
 `docs/KOREAN_REAL_ESTATE_DATA_COLLECTION.md` 부록에 있다.
+
+---
+
+## 29. `MILVUS_URI`를 Milvus Lite 파일로 설정하면 RAG 모듈 임포트가 실패하던 문제 (2026-12-15, 수정됨)
+
+전체 테스트를 **역순**으로 돌려 실행 순서 의존 결함을 찾다가 발견했다(정순 665 통과, 역순
+10 실패). `tests/test_rag_type_aware_evidence.py`는 단독 실행만으로도 3건 실패했고, 이 세션의
+변경 이전 커밋에서도 똑같이 실패했다 — 원래 있던 결함이다.
+
+**원인**: pymilvus는 **임포트 시점에** `MILVUS_URI` 환경변수를 서버 주소로 파싱하고, 로컬
+파일 경로(`*.db`)면 `ConnectionConfigException("Illegal uri")`를 던진다. 그런데 이 앱은 바로
+그 변수에 Milvus Lite 파일 경로를 넣도록 되어 있다(`app/avm/rag_pipeline.py`). 이 예외는
+`ImportError`가 아니라서 `rag_pipeline.py`의 `except ImportError`를 통과해 버린다 — 즉
+**운영에서 `MILVUS_URI=...\milvus_lite.db`를 설정하고 서버를 띄우면 RAG 모듈 임포트 자체가
+실패**한다(수정 전 코드로 재현 확인). 정순 전체 테스트에서는 앞선 테스트가 `MILVUS_URI` 없이
+pymilvus를 먼저 임포트해 둔 덕분에 가려져 있었다.
+
+**수정**: pymilvus를 임포트하는 동안만 `MILVUS_URI`를 환경에서 잠시 빼고 바로 되돌린다.
+pymilvus는 이 값을 임포트 때 한 번만 읽고, 실제 접속 주소는 `_init_milvus`가
+`MilvusClient(uri=...)`로 직접 넘기므로 부작용이 남지 않는다. 회귀 테스트는 새 인터프리터에서
+`MILVUS_URI`를 로컬 파일로 잡고 시작해 실제 `MilvusClient`가 만들어지는지 확인한다(같은
+프로세스에서는 pymilvus가 이미 임포트돼 있으면 재현되지 않기 때문). 수정 전 코드로는 이
+테스트가 실패하는 것도 확인했다.
