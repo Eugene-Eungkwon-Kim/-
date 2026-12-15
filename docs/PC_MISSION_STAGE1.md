@@ -41,12 +41,15 @@ pip install pandas numpy scikit-learn lightgbm xgboost duckdb
 ## 4. 순서
 
 ### S1. 데이터 루트 찾기
-`loan4u_avm_data` 폴더(비어 있지 않음)를 찾는다. 후보: `F:\loan4u_avm_data`(phase7 스크립트가 쓰던
-경로), `E:\`, `D:\`. 이 이름의 폴더가 여러 개면 **가장 최근 수정된 것**을 쓰고 보고서에 나머지를 적는다.
+`loan4u_avm_data` 폴더(비어 있지 않음)를 찾는다. 1순위 후보: `E:\DATA_ACTIVE\loan4u_avm_data`(Codex가
+2026-10-23 확인, 아래에 `npl_avm_integrated.db`, `auction_precedents_delta_onbid-*.sqlite`). 그 밖의 후보:
+`F:\loan4u_avm_data`(phase7 스크립트가 쓰던 경로), 각 드라이브 바로 밑과 한 단계 아래 폴더.
+이 이름의 폴더가 여러 개면 **가장 최근 수정된 것**을 쓰고 보고서에 나머지를 적는다.
 
 ### S2. 인벤토리
 - 루트 아래 데이터 파일(`.csv`, `.duckdb`, `.db`, `.sqlite`, `.parquet` 등)의 경로, 크기, 수정일을 나열한다.
-- 후보 마트: `loan4u_working_db\db\loan4u_rtms_comparable_mart.duckdb`(RTMS=국토부 실거래), `npl_avm.db`.
+- 후보 마트: `loan4u_working_db\db\loan4u_rtms_comparable_mart.duckdb`(RTMS=국토부 실거래), `npl_avm.db`,
+  `npl_avm_integrated.db`. 경매·NPL 계열 DB는 낙찰가 기반일 수 있으니 실거래 테이블인지 먼저 확인한다.
 - DB 파일은 `python avm_project\scripts\inspect_columns.py <파일>`로 테이블 목록(행 수·컬럼)을 본다.
   CSV는 `inspect_columns.py <파일>`로 컬럼을 본다.
 
