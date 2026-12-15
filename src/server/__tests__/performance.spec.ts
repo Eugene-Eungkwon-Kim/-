@@ -317,6 +317,111 @@ describe('Performance Benchmarks (Day 12 - Task E, δ=800)', () => {
     });
   });
 
+  describe('E6: Extended Load / Scaling Test (100+ concurrent users)', () => {
+    // PERFORMANCE.md "Scaling Tests: Plan load tests with 100+ concurrent
+    // users" — this was open until now. The other scenarios above share the
+    // file's test-sized connection pool (max: 5, see testDatabase.ts), which
+    // is appropriate for them but would make a 100-concurrent run measure
+    // pool queueing instead of the app's own scaling behavior. This block
+    // gets its own pool sized like production (connection.ts: max: 20)
+    // instead of touching the shared default for every other test.
+    let scalePool: Pool;
+    let scaleApp: FastifyInstance;
+    let scaleBackupDir: string;
+
+    beforeEach(async () => {
+      scalePool = await initializeTestDatabase({ max: 20 });
+      scaleBackupDir = fs.mkdtempSync(path.join(os.tmpdir(), 'maars-perf-scale-'));
+      scaleApp = await buildServer(scalePool, { jwtSecret: 'test-secret', backupDir: scaleBackupDir });
+    });
+
+    afterEach(() => {
+      fs.rmSync(scaleBackupDir, { recursive: true, force: true });
+    });
+
+    it(
+      'should handle 100+ concurrent registrations (production-sized pool)',
+      async () => {
+        const result = await simulateConcurrentLoad(
+          async (config: any) => {
+            const startTime = performance.now();
+            const res = await scaleApp.inject(config);
+            return { statusCode: res.statusCode, latency: performance.now() - startTime };
+          },
+          {
+            endpoint: '/api/users',
+            method: 'POST',
+            concurrency: 100,
+            totalRequests: 150,
+            requestFactory: (index) => ({
+              method: 'POST',
+              url: '/api/users',
+              payload: {
+                email: `scale-user-${Date.now()}-${index}@example.com`,
+                name: `Scale User ${index}`,
+                password: 'test-password-123',
+              },
+            }),
+          }
+        );
+
+        results.push({ ...result, scenario: `${result.scenario} [100+ pool=20]` });
+        // 느슨한 문턱값: 이 테스트의 목적은 "몇 ms 이내"를 강제하는 게
+        // 아니라 100명 동시 접속에서 깨지지 않고 성공률을 유지하는지
+        // 확인하는 것 — 구체적인 p95 숫자는 PERFORMANCE.md에 측정값으로
+        // 남긴다.
+        expect(result.successCount).toBe(150);
+        expect(result.errorRate).toBe(0);
+      },
+      30000
+    );
+
+    it(
+      'should handle 100+ concurrent reads on a cheap endpoint',
+      async () => {
+        const { userId, token } = await (async () => {
+          const email = `scale-read-${Date.now()}@example.com`;
+          const registerRes = await scaleApp.inject({
+            method: 'POST',
+            url: '/api/users',
+            payload: { email, name: 'Scale Read User', password: 'test-password-123' },
+          });
+          const id = registerRes.json().data.id;
+          const loginRes = await scaleApp.inject({
+            method: 'POST',
+            url: '/api/auth/login',
+            payload: { email, password: 'test-password-123' },
+          });
+          return { userId: id, token: loginRes.json().data.token };
+        })();
+
+        const result = await simulateConcurrentLoad(
+          async (config: any) => {
+            const startTime = performance.now();
+            const res = await scaleApp.inject(config);
+            return { statusCode: res.statusCode, latency: performance.now() - startTime };
+          },
+          {
+            endpoint: `/api/users/${userId}`,
+            method: 'GET',
+            concurrency: 100,
+            totalRequests: 200,
+            requestFactory: () => ({
+              method: 'GET',
+              url: `/api/users/${userId}`,
+              headers: { authorization: `Bearer ${token}` },
+            }),
+          }
+        );
+
+        results.push({ ...result, scenario: `${result.scenario} [100+ pool=20]` });
+        expect(result.successCount).toBe(200);
+        expect(result.errorRate).toBe(0);
+      },
+      30000
+    );
+  });
+
   describe('Performance Summary', () => {
     it('should output performance results', () => {
       // This test acts as a placeholder to collect results

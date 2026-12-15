@@ -9,11 +9,17 @@ import { MIGRATIONS_DIR } from '../connection';
 
 let testPool: Pool | null = null;
 
+export interface TestPoolOptions {
+  /** 기본 5(일반 테스트용 소형 풀). 운영 환경 크기(connection.ts: 20)로
+   * 맞춰 측정해야 하는 확장성 테스트에서만 다른 값을 넘긴다. */
+  max?: number;
+}
+
 /**
  * 테스트용 PostgreSQL 커넥션 풀 생성
  * 환경변수가 없으면 localhost:5432의 기본값 사용
  */
-export function createTestPool(): Pool {
+export function createTestPool(options: TestPoolOptions = {}): Pool {
   const password = process.env.PG_PASSWORD;
   const pool = new Pool({
     host: process.env.PG_HOST || 'localhost',
@@ -21,7 +27,7 @@ export function createTestPool(): Pool {
     database: process.env.PG_TEST_DATABASE || 'maars_test',
     user: process.env.PG_USER || 'postgres',
     ...(password ? { password } : {}),
-    max: 5,
+    max: options.max ?? 5,
   });
   return pool;
 }
@@ -32,8 +38,8 @@ export function createTestPool(): Pool {
  * - 마이그레이션 실행
  * - 글로벌 풀 등록
  */
-export async function initializeTestDatabase(): Promise<Pool> {
-  testPool = createTestPool();
+export async function initializeTestDatabase(options: TestPoolOptions = {}): Promise<Pool> {
+  testPool = createTestPool(options);
 
   const client = await testPool.connect();
   try {
