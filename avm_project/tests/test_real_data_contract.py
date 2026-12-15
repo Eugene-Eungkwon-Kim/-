@@ -99,6 +99,18 @@ def test_manifest_reads_cp949_exports(tmp_path: Path) -> None:
     assert result.loc[0, "key"] == "가나다"
 
 
+def test_numeric_columns_accept_thousands_separators_only_in_exact_form(tmp_path: Path) -> None:
+    values = ["12,500", "1,234,567.5", "-3,000", "9800", " 7,300 ", "12,50", "1,2", "abc", ""]
+    pd.DataFrame({"amount": values, "parcel": ["a"] * len(values)}).to_csv(tmp_path / "s.csv", index=False)
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"schema": "avm.real-data.manifest.v1", "tables": [{
+        "name": "t", "path": "s.csv", "columns": {"amount": "price", "parcel": "key"},
+        "dtypes": {"price": "numeric"}}]}), encoding="utf-8")
+    price = to_model_frame(load_manifest(manifest)[0])["price"]
+    assert price.iloc[:5].tolist() == [12500, 1234567.5, -3000, 9800, 7300]
+    assert price.iloc[5:].isna().all()
+
+
 def test_unknown_manifest_does_not_invent_mapping(tmp_path: Path) -> None:
     path = tmp_path / "manifest.json"
     path.write_text('{"files": ["anything.db"]}', encoding="utf-8")
@@ -122,8 +134,10 @@ def test_group_overlap_keeps_final_test_closed() -> None:
     frame["key"] = "same-complex"
     result = evaluation.evaluate_frame(frame, "price", "time", ["key"], ["a", "b"],
                                        {"baseline": DummyRegressor()})
-    assert result["gate"] == {"passed": False, "reasons": ["LEAKAGE_SUSPECTED"], "test_opened": False}
+    assert result["gate"] == {"passed": False, "reasons": ["LEAKAGE_SUSPECTED"], "test_opened": False,
+                              "provisional": False}
     assert result["models"] == {}
+    assert result["leakage"]["overridden"] == []
 
 
 def test_target_copy_is_flagged_before_final_test() -> None:

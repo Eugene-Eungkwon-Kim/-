@@ -39,7 +39,7 @@ python avm_project\scripts\inspect_columns.py <드라이브>:\loan4u_avm_data\<�
 - 큰 파일은 앞 100,000행만 읽는다(`--max-rows`).
 - 화면에 나오는 샘플 값을 공유하고 싶지 않으면 `--no-samples`를 붙인다.
 - 출력 전체를 그대로 이 세션에 붙여 주면 Manifest를 바로 만들 수 있다.
-- 주의 플래그: `thousands_commas`(금액의 쉼표 — 현재 평가 경로는 쉼표 포함 금액을 숫자로 읽지 못하므로 먼저 제거),
+- 주의 플래그: `thousands_commas`(금액의 쉼표 — `12,500` 같은 정확한 형식은 평가 경로가 자동으로 숫자로 변환),
   `leading_zeros`(식별자 — 숫자로 쓰지 말고 문자열 키로 사용), `date_like_yyyymmdd`(숫자로 보이는 날짜),
   `mixed_numeric`, `constant`, `all_blank`.
 - 종료 코드: 0 정상, 75 입력 오류(파일 없음, 디코딩 불가, 데이터 행 없음).
@@ -103,8 +103,7 @@ DB 테이블을 쓰려면 `path`에 DB 파일을, `source`에 형식과 테이�
 }
 ```
 
-- 거래금액이 `12,500`처럼 쉼표 포함이면 숫자로 읽히지 않아 전부 무효 행이 된다.
-  먼저 쉼표를 제거한 CSV를 만들어 쓴다.
+- 거래금액의 천 단위 쉼표(`12,500`)는 숫자 변환 때 자동 처리된다(정확한 형식만; `12,50`, `1,2` 같은 값은 무효 행).
 - 그룹 키(`complex_id`)는 문자열로 유지된다(앞자리 0 보존).
 
 ## 5. 실행
@@ -120,6 +119,14 @@ python avm_project\scripts\real_data_eval.py `
 
 `--target/--time-col/--key-cols/--features`는 Manifest의 **매핑된 이름**(오른쪽 값)을 쓴다.
 `--features`에는 타깃·시점·키를 넣을 수 없고, 2개 이상이어야 한다.
+
+### 5-1. 감사 임계값 재지정 (진단용)
+
+누수 감사는 기본 임계값으로 먼저 돌린다. 정당한 핵심 피처(예: 면적)나 같은 단지의 반복 거래 때문에 멈추면
+`--audit-threshold 이름=값 ...`으로 해당 감사만 완화해 재실행할 수 있다
+(`correlation`, `dependence`, `split_gap`, `group_overlap`). 재지정한 실행은 보고서에
+`gate.provisional: true`, `leakage.overridden`(바꾼 감사 목록), `leakage.thresholds`(실제 값)로 남고,
+운영 근거로 쓰면 안 된다. 어떤 감사를 완화할 수 있는지는 `docs/PC_MISSION_STAGE1.md` §4 S7을 따른다.
 
 ## 6. 종료 코드와 해석
 
