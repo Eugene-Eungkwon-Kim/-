@@ -31,6 +31,12 @@ matplotlib==3.7.1
 seaborn==0.12.2
 plotly==5.17.0
 
+# Reporting (phase12_pdf_generator.py)
+reportlab==4.0.7
+
+# System monitoring (tier2_monitoring.py)
+psutil==5.9.6
+
 # Web Framework
 fastapi==0.104.1
 uvicorn==0.24.0
