@@ -41,11 +41,13 @@ jobs:
           cache-dependency-path: avm_project/requirements.txt
       - name: 의존성 설치
         # requirements-dev.txt는 python-dotenv 고정값이 requirements.txt와 달라 설치가 안 된다.
-        # reportlab·psutil은 테스트가 임포트하지만 requirements.txt에 없고,
-        # duckdb는 실데이터 마트(DuckDB) 읽기 경로 테스트를 건너뛰지 않게 하려고 넣는다.
+        # reportlab·psutil은 이제 requirements.txt 자체에 들어있다(2026-12-15,
+        # phase12_pdf_generator.py/tier2_monitoring.py가 임포트하는데 빠져 있던 걸
+        # 추가함). duckdb는 선택 의존성(`pytest.importorskip`)이라 여전히 따로 깐다 —
+        # 실데이터 마트(DuckDB) 읽기 경로 테스트를 건너뛰지 않게 하려는 것.
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt reportlab psutil duckdb
+          pip install -r requirements.txt duckdb
       - name: 테스트 (${{ matrix.order }})
         run: |
           if [ "${{ matrix.order }}" = "reversed" ]; then
