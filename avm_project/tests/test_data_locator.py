@@ -109,6 +109,50 @@ class TestScan:
             resolve_data_root(roots=[empty])
 
 
+class TestNestedScan:
+    def test_finds_root_one_level_below_drive_with_drive_letter(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("AVM_DATA_ROOT", raising=False)
+        drive_e = tmp_path / "E"
+        nested = _make_root(drive_e / "DATA_ACTIVE")
+
+        result = resolve_data_root(roots=[drive_e])
+
+        assert result.root == nested
+        assert result.drive == "E"
+
+    def test_two_levels_below_is_not_scanned(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("AVM_DATA_ROOT", raising=False)
+        drive_e = tmp_path / "E"
+        _make_root(drive_e / "a" / "b")
+
+        with pytest.raises(DataRootNotFoundError):
+            resolve_data_root(roots=[drive_e])
+
+    def test_unreadable_folder_is_skipped(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("AVM_DATA_ROOT", raising=False)
+        drive_e = tmp_path / "E"
+        (drive_e / "System Volume Information").mkdir(parents=True)
+        nested = _make_root(drive_e / "DATA_ACTIVE")
+        real_is_dir = Path.is_dir
+
+        def deny_system_folder(self: Path) -> bool:
+            if "System Volume Information" in self.parts:
+                raise PermissionError(13, "Access is denied", str(self))
+            return real_is_dir(self)
+
+        monkeypatch.setattr(Path, "is_dir", deny_system_folder)
+
+        assert resolve_data_root(roots=[drive_e]).root == nested
+
+    def test_missing_drive_is_skipped(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("AVM_DATA_ROOT", raising=False)
+        found = _make_root(tmp_path / "F")
+
+        result = resolve_data_root(roots=[tmp_path / "E_not_connected", found.parent])
+
+        assert result.root == found
+
+
 class TestCandidateRoots:
     def test_explicit_overrides_platform_scan(self):
         assert candidate_roots("/custom/path") == [Path("/custom/path")]

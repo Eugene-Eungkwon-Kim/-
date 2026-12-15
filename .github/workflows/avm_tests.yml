@@ -1,0 +1,44 @@
+name: avm-tests
+
+# tests.yml은 저장소 루트(휴대폰 정리 스크립트)만, test.yml은 MAARS(npm)만 돌린다.
+# 여러 세션이 avm_project를 동시에 고치고 기본 브랜치로 병합하므로, AVM 테스트도
+# PR마다 돌아야 세션 간 회귀가 병합 전에 드러난다.
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "avm_project/**"
+      - ".github/workflows/avm_tests.yml"
+  pull_request:
+    paths:
+      - "avm_project/**"
+      - ".github/workflows/avm_tests.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: avm-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: avm_project
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: avm_project/requirements.txt
+      - name: 의존성 설치
+        # requirements-dev.txt는 python-dotenv 고정값이 requirements.txt와 달라 설치가 안 된다.
+        # reportlab·psutil은 테스트가 임포트하지만 requirements.txt에 없고,
+        # duckdb는 실데이터 마트(DuckDB) 읽기 경로 테스트를 건너뛰지 않게 하려고 넣는다.
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt reportlab psutil duckdb
+      - name: 테스트
+        run: python -m pytest tests/ -q -p no:cacheprovider

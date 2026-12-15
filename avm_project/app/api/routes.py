@@ -156,7 +156,6 @@ def get_precedents(
     limit: int = Query(20, le=100),
     db: Session = Depends(get_db),
 ):
-    from sqlalchemy import func as sqlfunc
     # 최신 감정평가 1건만 (중복 방지)
     latest_appr_sub = (
         db.query(

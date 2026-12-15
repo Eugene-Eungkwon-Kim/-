@@ -123,7 +123,13 @@ export class UserRepository {
 
     const id = randomUUID();
     const grade = computeCreditGrade(input.creditProfile?.score);
-    const passwordHash = input.password ? bcrypt.hashSync(input.password, PASSWORD_SALT_ROUNDS) : null;
+    // hashSync는 해싱하는 동안 이벤트 루프 전체를 막아 등록과 무관한 다른
+    // 요청(헬스체크, SSE 하트비트 등)까지 지연시킨다. bcryptjs는 순수 JS
+    // 구현이라 비동기로 바꿔도 libuv 스레드풀로 넘어가지는 않고 메인 스레드
+    // 안에서 주기적으로 양보(setImmediate)하는 정도다 — 그래서 등록
+    // "처리량" 자체는 실측상 거의 그대로다(PERFORMANCE.md 참고). 그래도
+    // 다른 요청을 막는 시간은 줄어드니 바꿔둘 가치는 있다.
+    const passwordHash = input.password ? await bcrypt.hash(input.password, PASSWORD_SALT_ROUNDS) : null;
 
     const encryptedEmail = encrypt(input.email);
     const encryptedPhone = input.contact?.phone ? encrypt(input.contact.phone) : null;
@@ -195,7 +201,7 @@ export class UserRepository {
     const result = await this.pool.query('SELECT * FROM users WHERE email = $1', [email]);
     const row = result.rows[0] as UserRow | undefined;
     if (!row || !row.password_hash) return null;
-    return bcrypt.compareSync(plainPassword, row.password_hash) ? mapRowToProfile(row) : null;
+    return (await bcrypt.compare(plainPassword, row.password_hash)) ? mapRowToProfile(row) : null;
   }
 
   async updateProfile(userId: string, updates: UpdateUserInput, expectedVersion: number): Promise<UserProfile> {

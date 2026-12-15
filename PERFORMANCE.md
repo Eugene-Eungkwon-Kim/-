@@ -121,8 +121,24 @@ regression.
 ## Future Optimization Opportunities
 
 ### Priority 1: User Registration
-- Consider async password hashing or worker threads to parallelize bcrypt operations
-- Current: 12 reg/s | Target: 20+ reg/s
+- ~~Consider async password hashing~~ — tried and measured (2026-12-14): switched
+  `UserRepository`'s `bcrypt.hashSync`/`compareSync` to the Promise-based
+  `bcrypt.hash`/`compare`. Registration throughput was **unchanged** in a
+  same-environment before/after benchmark (~9.6-9.9 req/s either way,
+  p50 ~1053ms either way) — `bcryptjs` is a pure-JS implementation (no
+  native addon), so its "async" API doesn't hand the CPU-bound hashing off
+  to a libuv worker thread the way the native `bcrypt` package would; it
+  just yields periodically on the same main thread. The change is still
+  worth keeping (it stops fully blocking the event loop for *other*
+  concurrent requests — health checks, SSE heartbeats — during a hash),
+  but it does not move this throughput number.
+- **Still open**: the only ways left to actually parallelize registration
+  are (a) swap `bcryptjs` for the native `bcrypt` package (real libuv
+  worker-thread offload, but adds a native build dependency — needs a
+  rollout plan), or (b) run hashing in an explicit `node:worker_threads`
+  pool. Neither is done; this needs a deliberate choice, not a quick patch.
+- Current: ~10 reg/s in this benchmark environment (see "Update
+  (2026-12-14)" above for the CI-measured figure) | Target: 20+ reg/s
 - Impact: High (registration is user-facing operation)
 
 ### Priority 2: Database Scaling
