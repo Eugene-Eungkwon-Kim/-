@@ -52,6 +52,18 @@ COPY_MARKERS = re.compile(
 # 원본이 있을 가능성이 높은 디렉토리 (중복 그룹에서 유지 우선순위가 높음)
 ORIGINAL_DIRS = ("dcim", "camera", "100apple", "raw")
 
+# 절대 훑지 않는 디렉토리 — 내부 파일이 해시상 중복이어도 지우면 안 되는 곳.
+# 예: .git 의 refs 는 같은 커밋을 가리키면 내용이 동일해서 '중복'으로 잡히지만
+# 지우면 브랜치가 사라진다. 의존성·가상환경도 사용자가 지울 대상이 아니다.
+PROTECTED_DIR_NAMES = {
+    ".git", ".svn", ".hg", ".bzr",
+    "node_modules", "__pycache__", ".venv", "venv", "env",
+    ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+    ".gradle", ".idea", ".vscode",
+    "system volume information", "$recycle.bin", ".spotlight-v100",
+    ".fseventsd", ".documentrevisions-v100", ".trashes",
+}
+
 # ADB 로 용량을 조회할 기기 경로
 ANDROID_PATHS = [
     "/sdcard/DCIM",
@@ -132,16 +144,32 @@ def inside(path: Path, root: Path) -> bool:
 
 # ── 스캔 ────────────────────────────────────────────────────────────────────
 
+def prune_protected(dirnames: list[str]) -> list[str]:
+    """os.walk 의 dirnames 를 제자리에서 걸러내고, 제외한 이름을 돌려준다.
+
+    os.walk 는 dirnames 를 제자리에서 수정해야 해당 하위 트리를 건너뛴다.
+    """
+    skipped = [n for n in dirnames if n.lower() in PROTECTED_DIR_NAMES]
+    if skipped:
+        dirnames[:] = [n for n in dirnames if n.lower() not in PROTECTED_DIR_NAMES]
+    return skipped
+
+
 def scan(root: Path) -> dict:
-    """디렉토리를 훑어 용량 정보를 수집."""
+    """디렉토리를 훑어 용량 정보를 수집.
+
+    PROTECTED_DIR_NAMES 에 해당하는 하위 트리는 건너뛴다.
+    """
     files: list[tuple[Path, int]] = []
     by_category: dict[str, list[int]] = defaultdict(list)
     by_folder: dict[Path, int] = defaultdict(int)
     cache_files: list[tuple[Path, int]] = []
+    skipped_dirs: list[Path] = []
     errors = 0
 
     for dirpath, dirnames, filenames in os.walk(root):
         d = Path(dirpath)
+        skipped_dirs.extend(d / n for n in prune_protected(dirnames))
         for name in filenames:
             p = d / name
             try:
@@ -166,6 +194,7 @@ def scan(root: Path) -> dict:
         "by_folder": by_folder,
         "cache_files": cache_files,
         "empty_dirs": empty_dirs,
+        "skipped_dirs": skipped_dirs,
         "errors": errors,
     }
 
@@ -195,6 +224,19 @@ def keep_priority(path: Path) -> tuple:
     )
 
 
+def is_protected(path: Path, root: Path) -> bool:
+    """root 기준 경로 성분에 보호 대상 디렉토리가 하나라도 있으면 True.
+
+    topdown=False 로 훑을 때는 dirnames 가지치기가 듣지 않으므로
+    (자식을 이미 방문한 뒤 부모를 내놓는다) 경로로 직접 걸러야 한다.
+    """
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
+        return True
+    return any(p.lower() in PROTECTED_DIR_NAMES for p in parts)
+
+
 def count_empty_dirs(root: Path) -> list[Path]:
     """하위까지 비어 있는(파일이 하나도 없는) 폴더를 모두 찾는다."""
     empty: list[Path] = []
@@ -202,6 +244,8 @@ def count_empty_dirs(root: Path) -> list[Path]:
 
     for dirpath, dirnames, filenames in os.walk(root, topdown=False):
         d = Path(dirpath)
+        if is_protected(d, root):
+            continue
         child_has = any(has_file.get(d / name, False) for name in dirnames)
         has_file[d] = bool(filenames) or child_has
         if d != root and not has_file[d]:
@@ -291,6 +335,13 @@ def print_report(root: Path, data: dict, dup_groups, dup_bytes, top: int, min_si
 
     # 회수 가능 항목
     cache_bytes = sum(s for _, s in data["cache_files"])
+    skipped = data.get("skipped_dirs", [])
+    if skipped:
+        names = sorted({d.name for d in skipped})
+        print(f"\n── 건너뛴 폴더 ({len(skipped)}개) ──")
+        print(f"  {', '.join(names[:8])}{' 외' if len(names) > 8 else ''}")
+        print(f"  → 버전관리·의존성 폴더는 내용이 해시상 중복이어도 삭제 대상에서 제외합니다.")
+
     print(f"\n── 회수 가능 항목 ──")
     print(f"  중복 파일   {len(dup_groups):>5}개 그룹   {human(dup_bytes):>9}")
     print(f"  캐시·썸네일 {len(data['cache_files']):>5}개 파일   {human(cache_bytes):>9}")
@@ -325,7 +376,7 @@ def apply_cleanup(root: Path, data: dict, dup_groups) -> dict:
 
     for g in dup_groups:
         for p in g[1:]:
-            if not inside(p, root):
+            if not inside(p, root) or is_protected(p, root):
                 continue
             try:
                 size = p.stat().st_size
@@ -336,7 +387,7 @@ def apply_cleanup(root: Path, data: dict, dup_groups) -> dict:
                 print(f"  [오류] {p}: {e}")
 
     for p, size in data["cache_files"]:
-        if not inside(p, root) or not p.exists():
+        if not inside(p, root) or is_protected(p, root) or not p.exists():
             continue
         try:
             p.unlink()
@@ -348,7 +399,7 @@ def apply_cleanup(root: Path, data: dict, dup_groups) -> dict:
     # 삭제 후 새로 빈 폴더가 될 수 있으므로 다시 훑는다
     for dirpath, _, _ in os.walk(root, topdown=False):
         d = Path(dirpath)
-        if d == root or not inside(d, root):
+        if d == root or not inside(d, root) or is_protected(d, root):
             continue
         try:
             if not any(d.iterdir()):
