@@ -463,6 +463,11 @@ def main():
   # 100MB 이상 파일까지 함께 보기
   python cleanup.py ~/Desktop/iPhone_내보내기 --min-size 100MB --top 30
 
+  # iPhone 14 Pro 에서 ProRAW(48MP) 나 ProRes 로 촬영한 경우
+  # ProRAW 는 장당 75~90MB 라 기본 기준(50MB)에 전부 걸립니다.
+  # 정말 큰 파일만 보려면 기준을 올리세요.
+  python cleanup.py ~/Desktop/iPhone_내보내기 --min-size 200MB
+
   # 중복·캐시·빈폴더 실제 삭제
   python cleanup.py ~/Desktop/iPhone_내보내기 --apply
 
