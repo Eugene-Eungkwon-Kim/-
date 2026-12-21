@@ -227,3 +227,19 @@ class TestViolationLabels:
         assert "[test]" in check.violation_line({"rule": "r", "column": "c", "count": 2, "split": "test"})
         assert "[" not in check.violation_line({"rule": "r", "column": "c", "count": 2})
 
+
+class TestLedgerWarning:
+    def _warnings(self, tmp_path, phase: str, **extra) -> list[str]:
+        from test_stage1_phase_bridge import report as phase_report, save
+        return check.summarize(save(tmp_path, {**phase_report(phase), **extra})).warnings
+
+    def test_final_without_a_ledger_is_warned(self, tmp_path):
+        assert any("--ledger" in item for item in self._warnings(tmp_path, "final"))
+        assert any("--ledger" in item for item in self._warnings(tmp_path, "final", ledger_recorded=False))
+
+    def test_final_with_a_ledger_is_not_warned(self, tmp_path):
+        assert not any("--ledger" in item for item in self._warnings(tmp_path, "final", ledger_recorded=True))
+
+    def test_development_report_is_not_warned(self, tmp_path):
+        assert not any("--ledger" in item for item in self._warnings(tmp_path, "development"))
+

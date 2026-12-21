@@ -181,6 +181,8 @@ def warnings_for(report: dict[str, Any], path: Path) -> list[str]:
         found.append(f"{split} R² {SUSPICIOUS_R2} 이상 {suspicious} 누수 의심으로 피처 재점검")
     if report.get("operational_validation") is not False:
         found.append("operational_validation 이 false 가 아님")
+    if report.get("phase") == "final" and report.get("ledger_recorded") is not True:
+        found.append("최종 시도가 저널 밖 장부(--ledger)에 기록되지 않음 — 저널 파일 삭제로 최종을 다시 실행할 수 있었던 연구")
     if report["leakage"].get("overridden"):
         found.append(f"임계값 재지정 {report['leakage']['overridden']} 결과는 PROVISIONAL, 운영 근거 불가")
     return found

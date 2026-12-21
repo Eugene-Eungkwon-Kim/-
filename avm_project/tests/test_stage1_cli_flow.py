@@ -124,3 +124,38 @@ class TestJournalTamperDetection:
         out = data_root.parent / "eval_run2.json"
         assert _run_cli(monkeypatch, data_root, out) == 75 and not out.exists()
         assert "identity changed" in capsys.readouterr().out
+
+
+class TestLedgerThroughTheCli:
+    def _ledger(self, data_root: Path) -> Path:
+        return data_root.parent / "custodian" / "ledger.jsonl"
+
+    def test_deleting_the_final_claim_files_is_caught_when_a_ledger_is_used(self, data_root, monkeypatch, capsys):
+        ledger = self._ledger(data_root)
+        _run_cli(monkeypatch, data_root, data_root.parent / "eval_run1.json", "--ledger", str(ledger))
+        final = data_root.parent / "eval_final.json"
+        assert _run_cli(monkeypatch, data_root, final, "--phase", "final", "--approved-attempt", "1",
+                        "--ledger", str(ledger)) in EXIT_OK_OR_GATE
+        assert json.loads(final.read_text(encoding="utf-8"))["ledger_recorded"] is True
+
+        (_study(data_root) / "final.claim.json").unlink()
+        (_study(data_root) / "final.report.json").unlink()
+        capsys.readouterr()
+        again = data_root.parent / "eval_final2.json"
+        assert _run_cli(monkeypatch, data_root, again, "--phase", "final", "--approved-attempt", "1",
+                        "--ledger", str(ledger)) == 75
+        assert not again.exists()
+        assert "final_claim" in capsys.readouterr().out
+
+    def test_ledger_is_optional(self, data_root, monkeypatch):
+        out = data_root.parent / "eval_run1.json"
+        assert _run_cli(monkeypatch, data_root, out) in EXIT_OK_OR_GATE
+        assert json.loads(out.read_text(encoding="utf-8"))["ledger_recorded"] is False
+
+    @pytest.mark.parametrize("place", ["study", "data_root", "output"])
+    def test_ledger_in_a_forbidden_place_is_rejected(self, data_root, monkeypatch, place):
+        out = data_root.parent / "eval_run1.json"
+        ledger = {"study": _study(data_root) / "ledger.jsonl", "data_root": data_root / "ledger.jsonl",
+                  "output": out}[place]
+        assert _run_cli(monkeypatch, data_root, out, "--ledger", str(ledger)) == 75
+        assert not out.exists()
