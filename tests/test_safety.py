@@ -72,6 +72,37 @@ class DuplicateSafetyTest(TempTreeTestCase):
         remaining = [p for p in self.dest.rglob("*.jpg") if p.is_file()]
         self.assertEqual(len(remaining), 1)
 
+    def test_camera_original_survives_when_copy_sorts_first(self):
+        """사본이 경로 알파벳상 앞서도 카메라 원본이 남아야 한다.
+
+        경로 정렬로 유지 대상을 고르면 Backup/ 이 DCIM/ 보다 앞서서
+        원본이 지워지고 사본만 남는다.
+        """
+        self.src("Backup/IMG_0001 (1).jpg", b"same-photo", JAN)
+        self.src("DCIM/100APPLE/IMG_0001.jpg", b"same-photo", JAN)
+
+        _, stats = self.organize(delete_duplicates=True)
+
+        self.assertEqual(stats.duplicates, 1)
+        survivors = [p.name for p in self.dest.rglob("*.jpg") if p.is_file()]
+        self.assertEqual(len(survivors), 1)
+        self.assertNotIn("(1)", survivors[0], "사본이 원본으로 남았다")
+
+    def test_oldest_file_survives_among_plain_copies(self):
+        """사본 표시도 카메라 폴더도 없으면 오래된 파일을 원본으로 본다.
+
+        오래된 쪽을 알파벳상 뒤(z/)에 둬서, 경로 정렬이면 최신 파일이
+        원본으로 뽑히도록 배치한다.
+        """
+        self.src("a/photo.jpg", b"same-photo", datetime(2024, 6, 1, 9, 0, 0))
+        self.src("z/photo.jpg", b"same-photo", datetime(2024, 1, 15, 9, 0, 0))
+
+        Organizer(self.source, self.dest, log=self.quiet).run()
+
+        # 오래된 쪽(1월)이 원본으로 남아 2024/01 로 이동한다
+        self.assertTrue((self.dest / "사진" / "2024" / "01").exists(),
+                        sorted(str(p) for p in self.dest.rglob("*")))
+
 
 class DryRunTest(TempTreeTestCase):
     def test_dry_run_changes_nothing(self):

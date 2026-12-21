@@ -11,7 +11,6 @@
 """
 
 import os
-import re
 import sys
 import json
 import argparse
@@ -31,15 +30,6 @@ CACHE_DIR_NAMES = {
 
 # 캐시성 파일 이름 접두어
 CACHE_FILE_PREFIXES = ("thumbdata", ".trashed-")
-
-# 사본으로 보이는 파일명 패턴 (중복 그룹에서 먼저 삭제 후보가 됨)
-COPY_MARKERS = re.compile(
-    r"(\(\d+\)|_copy|-copy|\bcopy\b|사본|복사본|_\d+$|-\d+$|_dup)",
-    re.IGNORECASE,
-)
-
-# 원본이 있을 가능성이 높은 디렉토리 (중복 그룹에서 유지 우선순위가 높음)
-ORIGINAL_DIRS = ("dcim", "camera", "100apple", "raw")
 
 # 절대 훑지 않는 디렉토리 — 내부 파일이 해시상 중복이어도 지우면 안 되는 곳.
 # 예: .git 의 refs 는 같은 커밋을 가리키면 내용이 동일해서 '중복'으로 잡히지만
@@ -176,31 +166,6 @@ def scan(root: Path) -> dict:
     }
 
 
-def keep_priority(path: Path) -> tuple:
-    """중복 그룹 정렬 키 — 값이 작을수록 '유지할 원본'에 가깝다.
-
-    카메라 원본(DCIM 등)을 우선 유지하고, 사본처럼 보이는 이름을
-    먼저 삭제 후보로 돌린다. 그다음 오래된 파일을 원본으로 본다.
-    """
-    lower_parts = [p.lower() for p in path.parts[:-1]]
-    in_original_dir = any(
-        any(d in part for d in ORIGINAL_DIRS) for part in lower_parts
-    )
-    looks_like_copy = bool(COPY_MARKERS.search(path.stem))
-    try:
-        mtime = path.stat().st_mtime
-    except OSError:
-        mtime = float("inf")
-
-    return (
-        looks_like_copy,        # 사본처럼 보이면 뒤로
-        not in_original_dir,    # 카메라 폴더면 앞으로
-        mtime,                  # 오래된 파일이 원본
-        len(path.parts),
-        str(path),
-    )
-
-
 def is_protected(path: Path, root: Path) -> bool:
     """root 기준 경로 성분에 보호 대상 디렉토리가 하나라도 있으면 True.
 
@@ -234,11 +199,11 @@ def count_empty_dirs(root: Path) -> list[Path]:
 def find_duplicates(files: list[tuple[Path, int]]) -> tuple[list[list[Path]], int]:
     """중복 파일 그룹과 회수 가능 용량을 반환.
 
-    해싱은 phonesort.hashing 에 맡긴다 (크기 → 부분 해시 → 전체 해시 3단계).
-    유지 대상만 이쪽 정책(keep_priority)으로 고른다.
+    해싱과 유지 대상 선택 모두 phonesort.hashing 에 맡긴다
+    (크기 → 부분 해시 → 전체 해시 3단계, 유지 대상은 keep_priority).
     """
     sizes = {p: size for p, size in files if size > 0}
-    groups = group_duplicates(list(sizes), keeper_key=keep_priority)
+    groups = group_duplicates(list(sizes))
 
     reclaimable = sum(sizes[g[0]] * (len(g) - 1) for g in groups)
     groups.sort(key=lambda g: -sizes[g[0]] * (len(g) - 1))
