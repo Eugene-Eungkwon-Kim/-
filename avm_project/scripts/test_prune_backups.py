@@ -12,6 +12,9 @@ import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
+# 작업 디렉토리와 무관하게 같은 폴더의 prune_backups 를 찾도록 한다.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from prune_backups import (
     group_by_snapshot,
     parse_snapshot_time,

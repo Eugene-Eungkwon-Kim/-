@@ -3,13 +3,19 @@ AVM 프로젝트 - Data.go.kr API 테스트 및 데이터 수집 시작
 Test Korean Real Estate Data Collection with API Key
 """
 
+from __future__ import annotations
+
+import logging
 import os
 import sys
-sys.path.insert(0, '/home/user/-')
+from pathlib import Path
+
+# 드라이브 문자가 환경마다 다르므로(E:\avm_project 등) 경로는 파일 위치에서 유도한다.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT_ROOT))
 
 from dotenv import load_dotenv
 from avm_project.scripts.data_collection_handler import KoreanRealEstateDataCollector
-import logging
 
 logging.basicConfig(
     level=logging.INFO,
@@ -17,27 +23,34 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# API 키 설정 (avm_project/.env, git에 커밋되지 않음)
-load_dotenv('/home/user/-/avm_project/.env')
-API_KEY = os.getenv('DATAGOVKR_API_KEY')
+ENV_PATH = PROJECT_ROOT / 'avm_project' / '.env'
+EXIT_AUTH = 2
 
-if not API_KEY:
-    print("❌ DATAGOVKR_API_KEY가 설정되지 않았습니다. avm_project/.env를 확인하세요.")
-    sys.exit(1)
 
-def main():
+def load_api_key() -> str | None:
+    """avm_project/.env 에서 서비스키를 읽는다 (git에 커밋되지 않는 파일)."""
+    load_dotenv(ENV_PATH)
+    return os.getenv('DATAGOVKR_API_KEY')
+
+
+def main() -> int:
+    api_key = load_api_key()
+    if not api_key:
+        print("❌ DATAGOVKR_API_KEY가 설정되지 않았습니다. avm_project/.env를 확인하세요.")
+        return EXIT_AUTH
+
     print("\n" + "="*70)
     print("AVM 프로젝트 - 한국 부동산 데이터 수집 시작")
     print("="*70)
 
     # 수집기 초기화
     collector = KoreanRealEstateDataCollector(
-        api_key=API_KEY,
+        api_key=api_key,
         output_dir='avm_project/data/raw'
     )
 
     print("\n✅ API 키 설정 완료")
-    print(f"API 키 확인: {API_KEY[:20]}...***")
+    print(f"API 키 확인: {api_key[:20]}...***")
 
     # 데이터 수집 가이드 생성
     print("\n📋 데이터 수집 가이드 생성 중...")
@@ -100,6 +113,8 @@ def main():
    - 수집된 데이터로 모델 학습
    - 예측 모델 구축
     """)
+    return 0
+
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
