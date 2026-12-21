@@ -106,15 +106,18 @@ DB 테이블을 쓰려면 `path`에 DB 파일을, `source`에 형식과 테이�
 - 거래금액의 천 단위 쉼표(`12,500`)는 숫자 변환 때 자동 처리된다(정확한 형식만; `12,50`, `1,2` 같은 값은 무효 행).
 - 그룹 키(`complex_id`)는 문자열로 유지된다(앞자리 0 보존).
 
-## 5. 실행
+## 5. 개발 실행 (기본)
+같은 연구는 사전에 검토된 읽기 전용 스냅샷과 **동일한** `--study-dir`을 사용한다.
+저널과 출력은 원본 데이터 루트 밖에 두고, 재실행마다 신규 출력 파일명을 사용한다.
+이 CLI는 기존 70/15/15 시간순 분할을 유지하되 가격/키 유효성으로 경계가 이동하지 않게 원시 시점 순서에서 먼저 나눈다. 잘못된/미래 시점 또는 경계 동률은 사전 정리한 새 스냅샷이 필요하다. 개발은 학습·검증만 검사·채점하며 테스트 구간의 날짜 분할 외 타깃/피처/키 감사는 수행하지 않는다.
 
 ```powershell
 python avm_project\scripts\real_data_eval.py `
   --data-root <드라이브>:\loan4u_avm_data `
   --manifest <드라이브>:\loan4u_avm_data\manifest.json `
   --table trades --target price --time-col trade_date `
-  --key-cols complex_id --features area floor build_year `
-  --out <드라이브>:\loan4u_avm_data\eval_report.json
+  --key-cols complex_id --features area floor build_year --phase development `
+  --study-dir <작업폴더>\stage1-study --out <작업폴더>\eval_run1.json
 ```
 
 `--target/--time-col/--key-cols/--features`는 Manifest의 **매핑된 이름**(오른쪽 값)을 쓴다.
@@ -128,21 +131,37 @@ python avm_project\scripts\real_data_eval.py `
 `gate.provisional: true`, `leakage.overridden`(바꾼 감사 목록), `leakage.thresholds`(실제 값)로 남고,
 운영 근거로 쓰면 안 된다. 어떤 감사를 완화할 수 있는지는 `docs/PC_MISSION_STAGE1.md` §4 S7을 따른다.
 
+### 5-2. 승인된 최종 홀드아웃 평가
+개발 최대 3회와 최종 최대 1회로 총 4회 한도를 유지한다. 감사가 통과된 개발 실행을 검증 성능과 사전 규칙만으로 선택한다. 독립 검토자가 미노출 홀드아웃과 개발 실행 번호·설정을 승인한 후 아래처럼 동일 설정으로 호출한다.
+
+```powershell
+python avm_project\scripts\real_data_eval.py `
+  --data-root <드라이브>:\loan4u_avm_data --manifest <manifest.json> `
+  --table trades --target price --time-col trade_date `
+  --key-cols complex_id --features area floor build_year `
+  --phase final --approved-attempt 1 `
+  --study-dir <작업폴더>\stage1-study --out <작업폴더>\eval_final.json
+```
+
+재지정 임계값이 있으면 승인된 값 그대로 전달한다. `final.claim.json`은 최종 검사·채점 이전에 독점적으로 생성되며 오류·실패·중단 시에도 삭제하지 않는다. 출력 실패는 저널의 `final.report.json`에서 복구한다. stale lock/손상은 검토자에게 보고하고 우회하지 않는다.
+이 저널은 같은 디렉터리의 정상 CLI/API 호출을 제어하지만 임의로 새 경로를 사용하거나 원본을 직접 읽는 사람까지 막는 보안 경계는 아니다. 운영자는 저널과 데이터 접근권한을 분리하고, 이미 테스트 결과가 노출된 데이터는 새 홀드아웃으로 간주하지 않는다. DB는 WAL 없는 고정 스냅샷을 사용한다.
+
 ## 6. 종료 코드와 해석
 
 | 코드 | 의미 | 다음 행동 |
 |---|---|---|
-| 0 | 7개 모델 모두 합격선(R² > 0.84, MAPE < 10.5%) 통과 | 보고서 검토 |
+| 0 | 현재 단계의 7개 모델 모두 합격선(R² > 0.84, MAPE < 10.5%) 통과 | 개발 합격과 최종 합격 구분 |
 | 3 | 합격선 미달 또는 누수 의심 | `gate.reasons` 확인 |
-| 75 | Manifest/컬럼/검증(무효 행 5% 초과 등) 실패 | 메시지대로 Manifest·CSV 수정 |
+| 75 | 입력/검증(분할별 무효 행 5% 초과 등)/저널·승인 오류 | 원인 검토; 최종 청구 후 재실행 금지 |
 
-- `gate.reasons == ["LEAKAGE_SUSPECTED"]`이고 `test_opened: false`면 테스트셋을 열지 않고
-  멈춘 것이다. `leakage.flags`의 `check`가 원인이다(`correlation`, `dependence`,
+- `gate.reasons == ["LEAKAGE_SUSPECTED"]`이고 `test_opened: false`면 테스트 **채점** 없이 멈춘 것이다. 최종 구간을 검증·감사했는지는 `holdout_accessed`로 구분한다. `leakage.flags`의 `check`가 원인이다(`correlation`, `dependence`,
   `split_gap`, `group_overlap`). 신호가 강한 단일 피처는 `dependence`에 걸릴 수 있으니
   플래그를 보고 해당 피처가 정당한지(예: 면적) 판단한다.
-- `group_overlap`은 검증/테스트 구간의 키가 학습 구간과 30% 넘게 겹치면 걸린다.
-- 보고서의 `models.<name>.test`에 `r2`, `mape`(소수), `mae`, `discrepancy`(%, 괴리율 평균),
+- `group_overlap`은 개발에서 train-val, 승인 후 최종에서 train-test를 기존 30% 기본값으로 검사한다.
+- 개발 보고서는 `models.<name>.validation`만 포함한다. 최종 보고서의 승인된 검증 지표와 `models.<name>.test`에 `r2`, `mape`(소수), `mae`, `discrepancy`(%, 괴리율 평균),
   `median_discrepancy`가 있다.
+
+- `gate_scope`는 validation/test, 최종만 CLEAN_PASS/CLEAN_FAIL 또는 PROVISIONAL_PASS/FAIL 판정이 가능하다. 개발은 DEVELOPMENT_CLEAN/PROVISIONAL(감사 성격)이고 누수는 BLOCKED다. 모든 결과의 `operational_validation`은 false다.
 
 ## 7. 결과 공유
 
@@ -159,6 +178,13 @@ python avm_project\scripts\real_data_eval.py `
 python avm_project\scripts\stage1_report_check.py docs\stage1\eval_run1.json docs\stage1\eval_run2.json --out docs\stage1\check.md
 ```
 
-종료 코드: 0 대표 실행이 CLEAN이고 모든 모델이 합격, 3 그 외(미달, 누수 차단, 임시 판정, 불일치),
-75 파일을 읽을 수 없거나 구조가 다름.
+개발 보고서는 검증 지표만 대조하며 DEVELOPMENT_CLEAN 또는 DEVELOPMENT_PROVISIONAL로 표기한다.
+개발 보고서에 최종 지표가 섞이면 입력 오류로 거절한다. 누수로 중단된 실행은 LEAKAGE_BLOCKED로 표기한다.
+최종 시도에서 누수로 중단돼도 시도는 소진된다. 승인된 최종 실행이 있으면 개발 결과보다 먼저 표시한다.
+같은 연구의 이력만 입력하며 두 개 이상의 최종 보고서를 섞지 않는다. 과거 형식은 별도로 표시한다.
+출력은 새 파일에만 작성한다. 이미 존재하는 파일을 덮어쓰지 않는다.
+
+점검기 종료 코드는 평가 실행기의 종료 코드와 목적이 다르다. 0은 최종 또는 구버전 보고서의
+CLEAN 합격과 판정 일치, 3은 개발 전용 또는 잠정·미달·차단·불일치, 75는 입출력·형식 오류다.
+코드 0은 승인 기록의 진위나 운영 적합성을 보증하지 않는다. 지표 외에 운영 승인 및 원천 증빙을 확인한다.
 

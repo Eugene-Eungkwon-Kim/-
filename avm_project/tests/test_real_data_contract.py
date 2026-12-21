@@ -164,10 +164,10 @@ def test_explicit_identifiers_cannot_be_features() -> None:
 def test_clean_frame_evaluates_without_claiming_live_validation(audits_pass: None) -> None:
     result = evaluation.evaluate_frame(_frame(), "price", "time", ["key"], ["a", "b"],
                                        {"baseline": DummyRegressor()})
-    assert result["gate"]["test_opened"]
+    assert not result["gate"]["test_opened"]
     assert len(result["models"]) == 1
     assert result["operational_validation"] is False
-    assert "discrepancy" in result["models"]["baseline"]["test"]
+    assert "discrepancy" in result["models"]["baseline"]["validation"]
 
 
 def test_run_is_not_blocked_on_windows_and_reads_under_data_root(
@@ -179,7 +179,7 @@ def test_run_is_not_blocked_on_windows_and_reads_under_data_root(
     monkeypatch.setattr(evaluation, "model_registry", lambda: {"baseline": DummyRegressor()})
     report = evaluation.run(root, "price", "time", ["key"], manifest=manifest,
                             table="synthetic-only", features=["a", "b"])
-    assert report["gate"]["test_opened"]
+    assert not report["gate"]["test_opened"]
 
 
 def test_run_rejects_table_outside_data_root(tmp_path: Path) -> None:
@@ -200,6 +200,6 @@ def test_seven_models_synthetic_roundtrip(audits_pass: None, tmp_path: Path) -> 
     report = evaluation.evaluate_frame(mapped, "price", "time", ["key"], ["a", "b"])
     restored = json.loads(json.dumps(report, allow_nan=False))
     assert len(restored["models"]) == 7
-    assert restored["gate"]["test_opened"]
+    assert not restored["gate"]["test_opened"]
     assert not restored["gate"]["passed"]
     assert not restored["operational_validation"]

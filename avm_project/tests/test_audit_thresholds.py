@@ -30,10 +30,14 @@ def quiet_audits(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(evaluation, name, lambda *_: [])
 
 
-def test_group_overlap_override_opens_test_but_is_provisional(quiet_audits: None) -> None:
+def test_group_overlap_override_remains_development_only_and_provisional(quiet_audits: None) -> None:
     result = evaluation.evaluate_frame(_frame(), "price", "time", ["key"], ["a", "b"],
                                        {"baseline": DummyRegressor()}, {"group_overlap": 1.0})
-    assert result["gate"]["test_opened"] and result["gate"]["provisional"] is True
+    assert result["gate"]["provisional"] is True
+    assert result["gate"]["test_opened"] is False and result["holdout_accessed"] is False
+    assert result["phase"] == "development" and result["gate_scope"] == "validation"
+    assert result["verdict"] == "DEVELOPMENT_PROVISIONAL"
+    assert "validation" in result["models"]["baseline"] and "test" not in result["models"]["baseline"]
     assert result["leakage"]["overridden"] == ["group_overlap"]
     assert result["leakage"]["thresholds"]["group_overlap"] == 1.0
     assert result["leakage"]["thresholds"]["correlation"] == audit.CORR_THRESHOLD
