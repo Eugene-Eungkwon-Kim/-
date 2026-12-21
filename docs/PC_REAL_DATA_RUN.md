@@ -117,9 +117,11 @@ python avm_project\scripts\real_data_eval.py `
   --manifest <드라이브>:\loan4u_avm_data\manifest.json `
   --table trades --target price --time-col trade_date `
   --key-cols complex_id --features area floor build_year --phase development `
-  --study-dir <작업폴더>\stage1-study --out <작업폴더>\eval_run1.json
+  --study-dir <작업폴더>\stage1-study --ledger <검토자 지정 위치>\stage1-ledger.jsonl `
+  --out <작업폴더>\eval_run1.json
 ```
 
+`--ledger`는 선택이지만 **첫 개발 실행부터** 모든 개발·최종 실행에 같은 경로로 붙인다(아래 5-2의 저널 한계 참고).
 `--target/--time-col/--key-cols/--features`는 Manifest의 **매핑된 이름**(오른쪽 값)을 쓴다.
 `--features`에는 타깃·시점·키를 넣을 수 없고, 2개 이상이어야 한다.
 
@@ -140,7 +142,8 @@ python avm_project\scripts\real_data_eval.py `
   --table trades --target price --time-col trade_date `
   --key-cols complex_id --features area floor build_year `
   --phase final --approved-attempt 1 `
-  --study-dir <작업폴더>\stage1-study --out <작업폴더>\eval_final.json
+  --study-dir <작업폴더>\stage1-study --ledger <검토자 지정 위치>\stage1-ledger.jsonl `
+  --out <작업폴더>\eval_final.json
 ```
 
 재지정 임계값이 있으면 승인된 값 그대로 전달한다. `final.claim.json`은 최종 검사·채점 이전에 독점적으로 생성되며 오류·실패·중단 시에도 삭제하지 않는다. 출력 실패는 저널의 `final.report.json`에서 복구한다. stale lock/손상은 검토자에게 보고하고 우회하지 않는다.
@@ -149,9 +152,16 @@ python avm_project\scripts\real_data_eval.py `
 **저널이 막는 범위 (2026-12-21 합성 데이터로 직접 확인)**
 - 막는 것: 이미 소진된 최종의 재실행, 4번째 개발 실행, 중간 시도 파일이 빠진 저널, 같은 연구에서 원본 파일이 바뀐 경우
   (`Final holdout already consumed`, `Development attempt limit reached`, `Noncontinuous attempt journal`, `Study identity changed`).
-- 막지 못하는 것: `final.claim.json`과 `final.report.json`을 **둘 다** 지우면 최종이 다시 실행된다. 저널 폴더를 통째로 지우면
-  새 연구가 시작된다. 코드가 알아챌 방법이 없으므로 절차로 막는다 — 저널 폴더는 데이터 루트 밖의 접근 통제 위치에 두고,
-  최종이 끝나면 두 파일의 해시를 검토자가 따로 기록한다.
+- 저널만으로는 막지 못하는 것: `final.claim.json`과 `final.report.json`을 **둘 다** 지우면 최종이 다시 실행되고, 저널 폴더를
+  통째로 지우면 새 연구가 시작된다. 저널은 자기 삭제를 알 수 없기 때문이다.
+- **`--ledger`로 막는 것** (2026-12-21 추가): 같은 스냅샷에 대한 개발·최종 청구를 저널 밖 파일에 한 줄씩 따로 남기고,
+  다음 실행 전에 장부가 기억하는 청구가 저널에 그대로 있는지 대조한다. 위의 두 삭제는 `Journal lost final_claim ...`,
+  `journal is missing`, `Journal lost development_claim N ...`으로 거부되고 청구는 새로 만들어지지 않는다.
+  - 장부 경로는 **검토자가 지정**하며 데이터 루트와 저널 폴더 밖이어야 한다(안이면 거부). 저널과 **다른 위치·다른 권한**에 둔다.
+  - **첫 실행부터 계속** 같은 경로를 쓴다. 장부 없이 한 청구는 장부가 모른다. 새 연구는 새 장부 파일로 시작한다.
+  - 장부와 저널을 **둘 다** 지우면 여전히 재시작된다 — 보안 경계가 아니라 두 파일을 따로 관리하게 하는 장치다.
+  - 최종 보고서에 `ledger_recorded`가 기록되며, 점검 도구는 최종인데 장부 기록이 없으면 경고한다.
+- 장부를 쓰지 않았다면 절차로 보완한다 — 저널 폴더를 데이터 루트 밖의 접근 통제 위치에 두고, 최종이 끝나면 두 파일의 해시를 검토자가 따로 기록한다.
 
 ```powershell
 Get-FileHash <작업폴더>\stage1-study\final.claim.json, <작업폴더>\stage1-study\final.report.json -Algorithm SHA256

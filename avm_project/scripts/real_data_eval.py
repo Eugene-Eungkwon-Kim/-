@@ -38,6 +38,7 @@ from prediction_metrics import relative_errors_pct
 from real_data_contract import (development_rules, enforce, load_manifest, numeric_series, read_mapped_frame,
                                 validate_transactions)
 from holdout_state import Study, file_digest, study_lock
+from study_ledger import dataset_id, record, reconcile
 from temporal_split import temporal_split
 
 R2_TARGET = 0.84
@@ -281,13 +282,30 @@ def _implementation_identity(source_format: str) -> dict:
             "packages": {name: version(name) for name in packages}}
 
 
+def _checked_ledger(ledger: Path | None, root: Path, study_dir: Path) -> Path | None:
+    if ledger is None:
+        return None
+    resolved = Path(ledger).resolve()
+    if resolved.is_relative_to(root) or resolved.is_relative_to(study_dir):
+        raise DataValidationError("Ledger must be outside the source data root and the study journal")
+    return resolved
+
+
+def _claim(study: Study, phase: str, approved_attempt: int | None, config: dict) -> tuple[dict | None, int, str]:
+    if phase == "final":
+        return study.claim_final(approved_attempt, config), approved_attempt, "final_claim"
+    return None, study.claim_development(config), "development_claim"
+
+
 def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[str], *,
         manifest: Path, table: str, features: Sequence[str],
         audit_thresholds: dict[str, float] | None = None,
         phase: str = "development", study_dir: Path | None = None,
-        approved_attempt: int | None = None) -> dict[str, Any]:
+        approved_attempt: int | None = None, ledger: Path | None = None) -> dict[str, Any]:
     if phase not in ("development", "final"):
         raise DataValidationError("Unknown evaluation phase")
+    if ledger is not None and study_dir is None:
+        raise DataValidationError("Ledger requires a study journal")
     if phase == "final" and (study_dir is None or approved_attempt is None):
         raise DataValidationError("Final requires study directory and approved development attempt")
     if phase == "development" and approved_attempt is not None:
@@ -303,6 +321,7 @@ def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[st
     study_dir = Path(study_dir).resolve()
     if study_dir.is_relative_to(root):
         raise DataValidationError("Study evidence must be outside the source data root")
+    ledger = _checked_ledger(ledger, root, study_dir)
     limits, _ = resolve_audit_thresholds(audit_thresholds)
     source = spec.path.resolve()
     source_hash = _snapshot_digest(source)
@@ -312,14 +331,15 @@ def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[st
                 "time_col": time_col, "key_cols": list(key_cols), "implementation": _implementation_identity(spec.source_format),
                 "split_policy": "chronological_raw_70_15_15_strict_dates_v1"}
     config = {"features": list(features), "audit_thresholds": limits}
+    dataset = dataset_id(source_hash, spec.table, table)
     with study_lock(study_dir):
+        if ledger:
+            reconcile(ledger, dataset, study_dir)
         study = Study(study_dir, identity, final=phase == "final")
-        if phase == "final":
-            approved = study.claim_final(approved_attempt, config)
-            number = approved_attempt
-        else:
-            approved = None
-            number = study.claim_development(config)
+        approved, number, event = _claim(study, phase, approved_attempt, config)
+        if ledger:
+            evidence = file_digest(study_dir / f"attempt-{number}.report.json") if phase == "final" else None
+            record(ledger, dataset, event, number, config, evidence)
         frame = read_mapped_frame(spec)
         if _snapshot_digest(source) != source_hash:
             raise DataValidationError("Source changed during read; do not reuse a consumed final")
@@ -327,6 +347,7 @@ def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[st
         report["configuration"] = config
         report["snapshot_sha256"] = source_hash
         report["attempt"] = number
+        report["ledger_recorded"] = ledger is not None
         if phase == "final":
             report["approved_development_attempt"] = number
             report["approved_development_report_sha256"] = file_digest(study_dir / f"attempt-{number}.report.json")
@@ -364,18 +385,20 @@ def main() -> int:
     parser.add_argument("--study-dir", type=Path, required=True,
                         help="One custodian-controlled journal directory per immutable snapshot, outside data root")
     parser.add_argument("--approved-attempt", type=int, help="Explicitly approved development attempt (final only)")
+    parser.add_argument("--ledger", type=Path,
+                        help="Optional claim ledger kept outside the journal and data root; use it from the first run")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     try:
         out = args.out.resolve()
         if (out.exists() or out.is_relative_to(args.study_dir.resolve())
                 or out.is_relative_to(Path(args.data_root).resolve())
-                or out == args.manifest.resolve()):
+                or out == args.manifest.resolve() or (args.ledger and out == args.ledger.resolve())):
             raise DataValidationError("Output must be a new file outside source root, manifest and journal")
         report = run(args.data_root, args.target, args.time_col, args.key_cols,
                      manifest=args.manifest, table=args.table, features=args.features,
                      audit_thresholds=parse_threshold_args(args.audit_threshold), phase=args.phase,
-                     study_dir=args.study_dir, approved_attempt=args.approved_attempt)
+                     study_dir=args.study_dir, approved_attempt=args.approved_attempt, ledger=args.ledger)
     except DataValidationError as exc:
         print(str(exc))
         return 75
