@@ -207,3 +207,23 @@ class TestAgainstRealEvaluator:
         report["validation"].pop("invalid_positions", None)
         run = check.summarize(_write(tmp_path, json.loads(json.dumps(report, default=float))))
         assert "## 실행 이력" in check.render([run], run)
+
+
+class TestViolationLabels:
+    def _phase_report(self) -> dict:
+        group = lambda count: {"rows": 100, "violations": [{"rule": "positive_price", "column": "price", "count": count}]}
+        return {"phase": "final", "validation": {"train": group(11), "validation": group(3), "test": group(2)}}
+
+    def test_each_phase_split_is_labeled(self):
+        items = check.labeled_violations(self._phase_report())
+        assert [(item["split"], item["count"]) for item in items] == [("train", 11), ("validation", 3), ("test", 2)]
+
+    def test_legacy_report_keeps_unlabeled_violations(self):
+        legacy = {"validation": {"violations": [{"rule": "price_positive", "column": "price", "count": 3}]}}
+        items = check.labeled_violations(legacy)
+        assert items == legacy["validation"]["violations"] and "split" not in items[0]
+
+    def test_line_shows_the_split_only_when_present(self):
+        assert "[test]" in check.violation_line({"rule": "r", "column": "c", "count": 2, "split": "test"})
+        assert "[" not in check.violation_line({"rule": "r", "column": "c", "count": 2})
+
