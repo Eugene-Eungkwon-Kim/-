@@ -148,3 +148,17 @@ python avm_project\scripts\real_data_eval.py `
 
 `eval_report.json`은 원본 데이터를 포함하지 않는 요약이지만, 컬럼명·행 수·기간이 들어
 있으므로 공유 전에 내용을 확인한다. 이 세션에 붙여넣으면 해석을 이어서 할 수 있다.
+
+### 7-1. 보고서 자동 점검
+
+공유 전에 한 번 돌리면 합격선 판정을 지표에서 다시 계산해 보고된 게이트와 대조하고, 커밋하면 안 되는
+흔적(`validation.invalid_positions`, 1MB 초과)과 R² 0.98 이상 같은 누수 의심 수치를 경고한다.
+읽기 전용이며 파일은 바꾸지 않는다. 실행 순서대로 여러 파일을 넘기면 이력 표도 만든다.
+
+```powershell
+python avm_project\scripts\stage1_report_check.py docs\stage1\eval_run1.json docs\stage1\eval_run2.json --out docs\stage1\check.md
+```
+
+종료 코드: 0 대표 실행이 CLEAN이고 모든 모델이 합격, 3 그 외(미달, 누수 차단, 임시 판정, 불일치),
+75 파일을 읽을 수 없거나 구조가 다름.
+
