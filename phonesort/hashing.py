@@ -93,11 +93,10 @@ def _group_by(paths, key_of):
     return groups
 
 
-def plan_duplicates(paths: list[Path], workers: int | None = None):
-    """중복 파일을 찾아 (중복→원본 매핑, 경로→해시) 를 돌려준다.
+def _duplicate_groups(paths: list[Path], workers: int | None, keeper_key):
+    """내용이 같은 파일 묶음들과, 계산한 해시를 돌려준다.
 
-    같은 내용의 파일이 여러 개면 정렬 순서상 첫 번째를 원본으로 삼고
-    나머지를 중복으로 표시한다. 해시는 실제로 계산한 파일에 대해서만 담긴다.
+    각 묶음은 keeper_key 로 정렬되므로 첫 원소가 유지 대상이다.
     """
     if workers is None:
         workers = default_workers()
@@ -119,14 +118,36 @@ def plan_duplicates(paths: list[Path], workers: int | None = None):
     # 3단계: 남은 것만 전체 해시
     digests = _map_parallel(full_digest, narrowed, workers)
 
-    duplicate_of: dict[Path, Path] = {}
-    for group in _group_by(list(digests), digests).values():
-        if len(group) < 2:
-            continue
-        keeper, *rest = sorted(group)
-        for path in rest:
-            duplicate_of[path] = keeper
+    groups = [
+        sorted(group, key=keeper_key)
+        for group in _group_by(list(digests), digests).values()
+        if len(group) > 1
+    ]
+    return groups, digests
 
+
+def group_duplicates(
+    paths: list[Path],
+    workers: int | None = None,
+    keeper_key=None,
+) -> list[list[Path]]:
+    """중복 파일 묶음 목록. 각 묶음의 첫 원소가 유지 대상이다.
+
+    keeper_key 를 주면 그 기준으로 유지 대상을 고른다. 기본값은 경로 정렬이라
+    어느 사본이 원본인지 가리지 않으므로, 삭제가 걸린 쪽에서는 직접 넘겨야 한다.
+    """
+    groups, _ = _duplicate_groups(paths, workers, keeper_key)
+    return groups
+
+
+def plan_duplicates(paths: list[Path], workers: int | None = None):
+    """중복 파일을 찾아 (중복→원본 매핑, 경로→해시) 를 돌려준다.
+
+    같은 내용의 파일이 여러 개면 정렬 순서상 첫 번째를 원본으로 삼고
+    나머지를 중복으로 표시한다. 해시는 실제로 계산한 파일에 대해서만 담긴다.
+    """
+    groups, digests = _duplicate_groups(paths, workers, None)
+    duplicate_of = {path: group[0] for group in groups for path in group[1:]}
     return duplicate_of, digests
 
 

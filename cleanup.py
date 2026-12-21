@@ -14,25 +14,14 @@ import os
 import re
 import sys
 import json
-import hashlib
 import argparse
 import subprocess
 from pathlib import Path
 from datetime import datetime
 from collections import defaultdict
 
-FILE_CATEGORIES = {
-    "사진":    {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tiff", ".tif",
-               ".heic", ".heif", ".webp", ".raw", ".cr2", ".nef", ".arw"},
-    "동영상":  {".mp4", ".mov", ".avi", ".mkv", ".m4v", ".3gp", ".wmv",
-               ".flv", ".webm", ".ts", ".mts"},
-    "음악":    {".mp3", ".flac", ".aac", ".wav", ".ogg", ".m4a", ".wma", ".opus"},
-    "문서":    {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
-               ".txt", ".hwp", ".hwpx", ".odt", ".rtf", ".csv"},
-    "압축파일": {".zip", ".rar", ".7z", ".tar", ".gz", ".bz2"},
-    "APK":    {".apk", ".xapk"},
-    "기타":   set(),
-}
+from phonesort.categories import DEFAULT_CATEGORIES, by_extension
+from phonesort.hashing import group_duplicates
 
 # 삭제해도 안전한 캐시·썸네일 디렉토리 이름 (소문자 비교)
 CACHE_DIR_NAMES = {
@@ -107,19 +96,7 @@ def parse_size(text: str) -> int:
 
 
 def get_category(path: Path) -> str:
-    ext = path.suffix.lower()
-    for cat, exts in FILE_CATEGORIES.items():
-        if ext in exts:
-            return cat
-    return "기타"
-
-
-def get_hash(path: Path, block: int = 65536) -> str:
-    h = hashlib.md5()
-    with path.open("rb") as f:
-        while chunk := f.read(block):
-            h.update(chunk)
-    return h.hexdigest()
+    return by_extension(path, DEFAULT_CATEGORIES)
 
 
 def is_cache_path(path: Path, root: Path) -> bool:
@@ -257,32 +234,14 @@ def count_empty_dirs(root: Path) -> list[Path]:
 def find_duplicates(files: list[tuple[Path, int]]) -> tuple[list[list[Path]], int]:
     """중복 파일 그룹과 회수 가능 용량을 반환.
 
-    같은 크기의 파일만 해시하므로 전체 해시보다 훨씬 빠릅니다.
+    해싱은 phonesort.hashing 에 맡긴다 (크기 → 부분 해시 → 전체 해시 3단계).
+    유지 대상만 이쪽 정책(keep_priority)으로 고른다.
     """
-    by_size: dict[int, list[Path]] = defaultdict(list)
-    for p, size in files:
-        if size > 0:
-            by_size[size].append(p)
+    sizes = {p: size for p, size in files if size > 0}
+    groups = group_duplicates(list(sizes), keeper_key=keep_priority)
 
-    groups: list[list[Path]] = []
-    reclaimable = 0
-
-    for size, paths in by_size.items():
-        if len(paths) < 2:
-            continue
-        by_hash: dict[str, list[Path]] = defaultdict(list)
-        for p in paths:
-            try:
-                by_hash[get_hash(p)].append(p)
-            except OSError:
-                continue
-        for same in by_hash.values():
-            if len(same) > 1:
-                same.sort(key=keep_priority)
-                groups.append(same)
-                reclaimable += size * (len(same) - 1)
-
-    groups.sort(key=lambda g: -g[0].stat().st_size * (len(g) - 1))
+    reclaimable = sum(sizes[g[0]] * (len(g) - 1) for g in groups)
+    groups.sort(key=lambda g: -sizes[g[0]] * (len(g) - 1))
     return groups, reclaimable
 
 
