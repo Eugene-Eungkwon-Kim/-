@@ -2,8 +2,7 @@
 
 이 문서는 **PC에서 실행하는 Claude Code 세션**이 끝까지 자율적으로 수행할 미션이다.
 사용자는 `claude`를 저장소 폴더에서 실행하고 한 문장만 입력한다:
-**"docs/PC_MISSION_STAGE1.md대로 진행해"**. 중간에 사용자에게 묻지 말고, 아래 "멈춤 조건"에
-해당할 때만 멈춘다. 결과는 **채팅이 아니라 저장소(git)로 돌려준다** — 클라우드 쪽 세션이
+**"docs/PC_MISSION_STAGE1.md대로 진행해"**. 개발 실행 중에는 아래 멈춤 조건을 따르고, 최종 홀드아웃은 독립 검토자의 명시적 승인 전에는 실행하지 않는다. 결과는 **채팅이 아니라 저장소(git)로 돌려준다** — 클라우드 쪽 세션이
 브랜치를 읽는다.
 
 ## 1. 왜 하는가
@@ -23,9 +22,10 @@ Loan4U AVM(담보 부동산 자동평가 모델)의 기존 성능 R² 0.9983은 
 4. PR을 만들지 않는다. 머지하지 않는다. 브랜치 푸시까지만 한다.
 5. 코드를 고치지 않는다(`avm_project/scripts/`). 필요한 코드 변경은 보고서의 "2단계 제안"에 적는다.
    예외: 아래 §5의 실행용 임시 스크립트는 저장소 밖(`%USERPROFILE%\avm_work\`)에 둔다.
-6. 감사를 끄거나 합격선을 바꾸지 않는다. 테스트 구간 수치로 피처를 고르지 않는다 — **피처·설정
-   결정은 검증(validation) 지표만 보고 한다.**
+6. 감사를 끄거나 합격선을 바꾸지 않는다. 테스트 구간 수치로 피처를 고르지 않는다 — **개발 중 테스트 지표를 생성하지 않으며 피처·설정은 검증(validation) 지표만으로 결정한다.**
 7. `phase7_*.py`, kreri 수집, 서비스(API) 코드는 건드리지 않는다.
+8. 이미 테스트 지표가 노출된 기간/데이터는 미개봉 홀드아웃으로 재사용하지 않는다. 독립 검토자가 미사용 미래 기간을 포함한 불변 스냅샷과 하나의 저널 디렉터리를 사전 지정한다. 개발자는 원본·저널 파일을 삭제, 편집, 복제해 새 연구로 재시작하지 않는다.
+9. 개발 최대 3회 + 최종 최대 1회(합계 최대 4회). 최종 청구 후 실패/오류/중단도 소진이며, 새로운 미노출 기간을 독립 승인 없이 재평가하지 않는다.
 
 ## 3. 준비
 
@@ -76,25 +76,26 @@ pip install pandas numpy scikit-learn lightgbm xgboost duckdb
 - `<데이터 루트>\manifest.json`(또는 `%USERPROFILE%\avm_work\manifest.json`)을 `docs/PC_REAL_DATA_RUN.md`
   형식으로 만든다. DB는 `"source": {"format": "duckdb"|"sqlite", "table": "..."}`.
 - 천 단위 쉼표(`12,500`, 정확한 형식만)는 `numeric` 변환과 타깃 변환에서 **자동 처리**된다. 그 밖의 특수 형식
-  (괄호 음수, 단위 문자 등)은 Manifest만으로 변환되지 않으므로 §5의 Python 실행 스크립트로 평가한다(저장소 밖에 둔다).
+  (괄호 음수, 단위 문자 등)은 Manifest만으로 변환되지 않으므로 §5의 검토 절차를 따른다.
 - 행이 매우 많아 메모리가 부족하면(약 300만 행 이상) **최근 5년**으로 제한하고 보고서에 명시한다.
 
-### S6. 평가 실행 (실행 1)
+### S6. 개발 평가 실행 (실행 1; 테스트 지표 없음)
 ```powershell
 python avm_project\scripts\real_data_eval.py `
   --data-root <데이터 루트> --manifest <manifest.json> --table <이름> `
   --target price --time-col trade_date --key-cols complex_id `
-  --features area floor build_year --out <작업폴더>\eval_run1.json
+  --features area floor build_year --phase development `
+  --study-dir <작업폴더>\stage1-study --out <작업폴더>\eval_run1.json
 ```
-종료 코드: `0` 합격, `3` 미달 또는 누수 의심, `75` 입력 오류.
+종료 코드: `0` 검증셋 7개 합격, `3` 검증 미달 또는 누수 의심, `75` 입력/저널 오류. 검증 합격은 최종 합격이 아니다.
 
 ### S7. 결과 판단 규칙
 | 결과 | 행동 |
 |---|---|
-| 75 | 메시지대로 Manifest/컬럼/형식 수정 후 재실행. 같은 원인으로 2회 실패하면 §6 |
+| 75 | 원인 확인. 스냅샷/매핑/버전이 변경되면 동일 연구에서 재실행 불가. 청구된 실행은 소진. 같은 원인으로 2회 실패하면 §6 |
 | 3, `LEAKAGE_SUSPECTED` | 아래 플래그 규칙 적용 |
-| 3, 모델 미달(`test_opened: true`) | 정상 결과. 모델별 지표를 그대로 기록 |
-| 0 | 정상 결과. **R²가 0.98 이상이면 오히려 누수를 의심**해 피처를 한 번 더 점검하고 기록 |
+| 3, 검증 모델 미달(`test_opened: false`) | 정상 결과. 검증 지표만 기록 |
+| 0 | 검증 통과. **R²가 0.98 이상이면 오히려 누수를 의심**해 개발 피처를 한 번 더 점검하고 기록 |
 
 **누수 플래그 규칙** (`leakage.flags[].check`)
 - `correlation` — **임계값을 올리지 않는다.** 가격에서 파생된 피처면 제외 후 재실행. 파생이 아닌 면적·층 같은 속성이
@@ -110,16 +111,19 @@ python avm_project\scripts\real_data_eval.py `
 - **임계값을 재지정한 실행의 결과는 반드시 `PROVISIONAL`로 표기한다.** 보고서 `gate.provisional`이 `true`다.
   감사를 아예 통과(또는 임계값 변경 없이 통과)한 실행만 `CLEAN`이다.
 
-### S8. 반복 한도
-- 평가 실행은 **최대 4회**. 매 실행의 설정, 종료 코드, 검증·테스트 지표를 모두 보고서에 적는다(좋은 것만 고르지 않는다).
-- 피처 변경은 검증 지표와 감사 결과로만 정당화한다. "테스트 R²가 더 높아서"는 이유가 될 수 없다.
-- 4회 안에 CLEAN 결과가 없으면 PROVISIONAL 중 가장 정직한 것을 대표로 하고 이유를 쓴다.
+### S8. 반복 한도 및 최종 홀드아웃
+- 개발 실행은 **최대 3회**. 동일 `--study-dir`에서 모든 청구, 오류, 검증 지표와 감사 결과를 기록한다. 미달이어도 감사 통과 개발 실행은 후보가 될 수 있다.
+- CLEAN 개발 후보를 우선하고, 없으면 감사 통과 PROVISIONAL 후보의 재지정 근거를 고정한다. 최종 후보 선택 기준은 사전에 정하고 검증 지표만 쓴다. 상관/분할 격차는 완화 금지라는 S7 규칙을 유지한다.
+- 독립 검토자는 스냅샷의 미노출 여부, 피처 목록, 임계값, 승인할 개발 실행 번호, 모델 및 코드/패키지 버전을 검토해 승인 기록을 외부에 남긴다.
+- **명시적 승인 후에만** S6과 같은 인자에 `--phase final --approved-attempt N`을 지정하고 신규 `--out <작업폴더>\eval_final.json`으로 실행한다. 피처/임계값/스냅샷/매핑/버전 불일치 시 거부된다.
+- 최종은 보류된 train-test 그룹 감사 및 테스트 유효성 검사를 수행하고 통과 시 7개 모델을 학습 구간으로 재학습하여 테스트를 단 한 번 채점한다. 오류·누수·성능 미달이어도 최종 청구는 소진된다.
+- 최종에서 새로운 누수 플래그가 발견되더라도 임계값 완화/재실행하지 않는다. BLOCKED 및 원인만 기록한다. 새 미노출 기간은 별도 승인 및 별도 연구로만 가능하다.
+- `gate.test_opened`는 채점 지표 제공 여부, `holdout_accessed`는 최종 유효성/키 감사 진입 여부, `final_claim_consumed`는 최종 소비 상태다. 오류/중단 시 JSON이 없어도 저널의 `final.claim.json`이 소비 근거다.
 
 ### S9. 보고서와 커밋
 `docs/stage1/` 아래에 만든다.
 - `STAGE1_REPORT.md` (형식은 §7)
-- `eval_run<N>.json` — **커밋 전에 `validation.invalid_positions` 키를 제거**한다(행 번호 목록이라 크다).
-  1MB를 넘으면 `models`와 `leakage`, `gate`, `data` 요약만 남긴다.
+- `eval_run<N>.json` — 검증 전용 실행 전부, `eval_final.json` — 승인된 최종 결과 1개(있을 때). 청구/오류 이력도 집계해 기록한다. 원본 행 번호는 JSON에 포함하지 않는다. 저널 원본은 접근 통제된 작업 폴더에 보존하고 저장소에 커밋하지 않는다.
 - `manifest.json` — 절대 경로 대신 상대 경로로 정리하고 개인 정보가 없는지 확인.
 
 커밋 형식(저장소 규칙):
@@ -140,33 +144,9 @@ git push -u origin claude/stage1-realdata-<YYYYMMDD>
 ```
 푸시 후 **채팅에 §8의 다섯 줄**만 출력하고 끝낸다.
 
-## 5. 실행용 임시 스크립트 (필요할 때만)
-
-`avm_project\scripts`를 `sys.path`에 넣고 사용한다. 저장소에 커밋하지 않는다.
-```python
-import json, sys
-import pandas as pd
-sys.path.insert(0, r"avm_project\scripts")
-from real_data_contract import load_manifest
-from real_data_eval import evaluate_frame
-from table_sources import read_columns
-
-spec = next(s for s in load_manifest(r"<manifest.json>") if s.name == "<이름>")
-if spec.source_format in ("duckdb", "sqlite"):
-    raw = read_columns(spec.path, spec.source_format, spec.table, list(spec.columns))
-else:
-    raw = pd.read_csv(spec.path, dtype="string", encoding=spec.encoding)[list(spec.columns)]
-raw = raw.rename(columns=spec.columns)
-# 쉼표 외의 특수 형식은 여기서 직접 정리한다. 예: raw["price"] = raw["price"].str.replace("원", "", regex=False)
-raw["trade_date"] = pd.to_datetime(raw["trade_date"], errors="coerce", utc=True)
-for col in ("area", "floor", "build_year"):
-    raw[col] = pd.to_numeric(raw[col], errors="coerce")
-report = evaluate_frame(raw, "price", "trade_date", ["complex_id"], ["area", "floor", "build_year"],
-                        audit_thresholds=None)   # 재지정은 {"group_overlap": 0.7} 형태
-report["validation"].pop("invalid_positions", None)
-open(r"<작업폴더>\eval_run1.json", "w", encoding="utf-8").write(
-    json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
-```
+## 5. 특수 전처리와 개발 진단
+특수 형식 변환/기간 제한이 필요하면 독립 검토자가 원본을 수정하지 않고 미노출 구간을 포함한 불변 스냅샷과 매핑을 확정한 후 정식 CLI로 진행한다. 임시 스크립트로 전체 홀드아웃을 직접 분석하지 않는다.
+`evaluate_frame()` 및 저널 없는 `run()`은 합성 데이터/독립 개발 데이터 단위 진단용으로만 남아 있으며 최종 승인 근거가 아니다. `temporal_split.py`의 독립 CLI나 다른 레거시 스크립트로 이 미션의 최종 홀드아웃을 우회 평가하지 않는다.
 
 ## 6. 멈춤 조건 (이때만 사용자에게 묻거나 멈춘다)
 
@@ -177,7 +157,7 @@ open(r"<작업폴더>\eval_run1.json", "w", encoding="utf-8").write(
 3. 타깃/시점/키 컬럼이 불확실함.
 4. 같은 원인으로 종료 코드 75가 2회 이어짐.
 5. 원본 수정이 필요해 보이거나, 개인 정보가 보고서에 들어갈 위험이 있음.
-6. 4회 한도를 넘겨야만 결론이 나는 상황.
+6. 개발 3회 한도 도달 후 감사 통과 후보가 없거나, 최종 시도 소진/저널 이상/미노출 여부 불명/최종 승인 없음.
 
 ## 7. 보고서 형식 (`docs/stage1/STAGE1_REPORT.md`)
 
@@ -185,7 +165,7 @@ open(r"<작업폴더>\eval_run1.json", "w", encoding="utf-8").write(
 # 1단계 실데이터 기준선 보고 (<날짜>)
 
 ## 판정
-<CLEAN_PASS | CLEAN_FAIL | PROVISIONAL_PASS | PROVISIONAL_FAIL | BLOCKED(<사유>)> — 한 줄 근거
+<DEVELOPMENT_ONLY | CLEAN_PASS | CLEAN_FAIL | PROVISIONAL_PASS | PROVISIONAL_FAIL | BLOCKED(<사유>)> — 한 줄 근거
 (합격선: R² > 0.84, MAPE < 0.105. 가장 좋은 모델과 7개 전체 합격 여부를 구분해 적는다)
 
 ## 데이터
@@ -200,7 +180,7 @@ target, time_col, key_cols, features (각 피처가 거래 시점에 아는 값�
 ## 실행 이력 (최대 4회, 전부)
 | 실행 | 변경점 | 종료코드 | 감사 플래그 | 임계값 재지정 | CLEAN/PROVISIONAL |
 
-## 대표 실행의 모델별 지표
+## 승인된 최종 실행의 모델별 지표 (최종 미개봉이면 테스트 칸은 미평가)
 | 모델 | 검증 R² | 검증 MAPE | 테스트 R² | 테스트 MAPE | 테스트 괴리율(평균/중앙) | 합격선 |
 (7개 전부, mape는 소수, discrepancy는 퍼센트)
 
@@ -221,6 +201,6 @@ target, time_col, key_cols, features (각 피처가 거래 시점에 아는 값�
 판정: <...>
 브랜치: claude/stage1-realdata-<YYYYMMDD> (푸시 완료)
 데이터: <테이블>, <행 수>, <기간>
-최고 모델 테스트: R² <...> / MAPE <...> / 괴리율 평균 <...>%
+최종 테스트: <사전 지정 기준의 결과 또는 미평가/차단> / 7개 전체 합격 여부
 다음 입력 필요: <없음 | 구체적 항목>
 ```

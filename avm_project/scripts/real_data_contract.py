@@ -123,8 +123,13 @@ def numeric_series(series: pd.Series) -> pd.Series:
     return pd.to_numeric(text.mask(grouped, text.str.replace(",", "", regex=False)), errors="coerce")
 
 
+def read_mapped_frame(spec: TableSpec) -> pd.DataFrame:
+    """Read raw mapped columns without applying target/feature conversions."""
+    return _read_source(spec)[list(spec.columns)].rename(columns=spec.columns)
+
+
 def to_model_frame(spec: TableSpec) -> pd.DataFrame:
-    frame = _read_source(spec)[list(spec.columns)].rename(columns=spec.columns)
+    frame = read_mapped_frame(spec)
     for column, dtype in spec.dtypes.items():
         if dtype == "numeric":
             frame[column] = numeric_series(frame[column])

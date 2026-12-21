@@ -5,12 +5,13 @@ PC 세션이 올린 보고서는 사람이 읽고 해석해야 하는데, 합격
 불일치를 잡고, (2) 실행 이력과 감사 플래그를 한 표로 모으고, (3) 커밋하면 안 되는 흔적
 (`invalid_positions`, 과대 크기)과 누수가 의심되는 수치(R² 0.98 이상)를 경고한다.
 
-종료 코드: 0 대표 실행이 CLEAN 이며 모든 모델 합격, 3 그 외(미달, 누수 차단, 임시 판정, 불일치),
-75 입력 파일 오류.
+종료 코드 0은 최종 또는 구버전 CLEAN 합격에 한정한다. 개발·잠정·보류·미달·불일치는 3,
+입력 파일 오류는 75다.
 """
 
 import argparse
 import json
+import math
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,81 +40,172 @@ class RunSummary:
     problems: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
+    phase: str = "legacy"
+    holdout_accessed: bool | None = None
+
+    @property
+    def split(self) -> str:
+        return "validation" if self.phase == "development" else "test"
+
     @property
     def passed_models(self) -> int:
-        return sum(1 for value in self.models.values() if not gate(value["test"]))
+        return sum(1 for value in self.models.values() if not gate(value[self.split]))
 
     @property
     def best_model(self) -> str:
-        return max(self.models, key=lambda name: self.models[name]["test"]["r2"], default="")
+        return max(self.models, key=lambda name: self.models[name][self.split]["r2"], default="")
+
+
+def _validate(report: dict[str, Any]) -> None:
+    """Reject contradictory phase metadata instead of guessing from an absent test score."""
+    def require(ok: bool, message: str) -> None:
+        if not ok:
+            raise DataValidationError(message)
+
+    require(isinstance(report, dict) and all(isinstance(report.get(k), dict) for k in REQUIRED_KEYS),
+            "필수 보고서 항목이 없거나 형식이 다름")
+    phase = report.get("phase")
+    g, models, audit = report["gate"], report["models"], report["leakage"]
+    blocked = g.get("reasons") == ["LEAKAGE_SUSPECTED"]
+    require(all(type(g.get(k)) is bool for k in ("test_opened", "passed", "provisional")), "판정 값 오류")
+    require(isinstance(g.get("reasons"), list), "판정 사유 오류")
+    require(isinstance(audit.get("flags", []), list)
+            and all(isinstance(x, dict) and isinstance(x.get("check", ""), str) for x in audit.get("flags", []))
+            and isinstance(audit.get("overridden", []), list)
+            and all(isinstance(x, str) for x in audit.get("overridden", [])), "감사 내역 오류")
+    data = report["data"]
+    require(type(data.get("rows")) is int and data["rows"] >= 0 and isinstance(data.get("date_range"), list)
+            and all(isinstance(x, str) for x in data["date_range"]), "건수 또는 기간 오류")
+    require((not g["passed"] and not models) if blocked else bool(models), "차단 사유와 모델 유무 불일치")
+    if "phase" not in report:
+        require(not {"holdout_accessed", "gate_scope", "final_claim_consumed", "verdict"}.intersection(report)
+                and data.get("scope") != "development", "단계 표시 누락")
+    else:
+        require(phase in ("development", "final"), "알 수 없는 평가 단계")
+        final = phase == "final"
+        require(report.get("gate_scope") == ("test" if final else "validation")
+                and report.get("final_claim_consumed") is final, "평가 단계와 판정 범위가 다름")
+        require(type(report.get("holdout_accessed")) is bool
+                and (report["holdout_accessed"] is final or (final and blocked)), "홀드아웃 접근 표시 오류")
+        require(report.get("operational_validation") is False, "운영 검증으로 표시된 개발용 보고서")
+        if not final:
+            require("test" not in report["validation"] and not any(k.startswith("holdout_") for k in data)
+                    and not any(k.startswith("approved_development_") for k in report),
+                    "개발 보고서에 최종 구간 정보가 있음")
+        require(isinstance(report["validation"].get("train"), dict)
+                and isinstance(report["validation"].get("validation"), dict), "분할별 검증 내역 누락")
+        if final:
+            require(("test" in report["validation"]) == report["holdout_accessed"], "최종 구간 확인 기록 불일치")
+    require(g["test_opened"] is (phase != "development" and not blocked), "채점 단계 불일치")
+    for group in _validation_groups(report):
+        require(isinstance(group, dict) and isinstance(group.get("violations", []), list)
+                and all(isinstance(x, dict) for x in group.get("violations", [])), "검증 상세 형식 오류")
+    for name, score in models.items():
+        require(isinstance(score, dict) and isinstance(score.get("gate_reasons"), list), "모델 판정 사유 오류")
+        if phase == "development":
+            require(set(score) == {"validation", "gate_reasons"}, "개발 단계 모델에 허용되지 않은 필드")
+        for split in (("validation",) if phase == "development" else ("validation", "test")):
+            metrics = score.get(split)
+            require(isinstance(metrics, dict), f"{name} 모델의 {split} 지표 누락")
+            for k in {"r2", "mape"} | ({"mae", "discrepancy", "median_discrepancy"} & metrics.keys()):
+                value = metrics.get(k)
+                require(type(value) in (int, float) and math.isfinite(value)
+                        and (value <= 1 if k == "r2" else value >= 0), f"{name} 모델의 {split} 지표 오류")
+
+
+def _validation_groups(report: dict[str, Any]):
+    validation = report["validation"]
+    yield validation
+    if "phase" in report:
+        for k in ("train", "validation", "test"):
+            if k in validation:
+                yield validation[k]
 
 
 def load_report(path: Path) -> dict[str, Any]:
     try:
         report = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        raise DataValidationError(f"{path}: 읽을 수 없는 보고서 ({error})") from error
-    missing = [key for key in REQUIRED_KEYS if not isinstance(report, dict) or key not in report]
-    if missing:
-        raise DataValidationError(f"{path}: 필수 키 없음 {missing}")
-    for name, value in report["models"].items():
-        if not all(isinstance(value.get(part, {}).get(metric), (int, float))
-                   for part in ("validation", "test") for metric in ("r2", "mape")):
-            raise DataValidationError(f"{path}: 모델 {name} 의 검증/테스트 지표가 없음")
+        _validate(report)
+    except (OSError, ValueError, OverflowError, DataValidationError) as error:
+        raise DataValidationError(f"{path}: {error}") from error
     return report
 
 
 def classify(report: dict[str, Any]) -> str:
     verdict = report["gate"]
-    if not verdict.get("test_opened"):
+    if verdict.get("reasons") == ["LEAKAGE_SUSPECTED"]:
         return "LEAKAGE_BLOCKED"
     prefix = "PROVISIONAL" if verdict.get("provisional") else "CLEAN"
+    if report.get("phase") == "development":
+        return "DEVELOPMENT_" + prefix
     return f"{prefix}_{'PASS' if verdict.get('passed') else 'FAIL'}"
 
 
 def consistency_problems(report: dict[str, Any]) -> list[str]:
-    """보고된 게이트 판정이 지표를 다시 계산한 결과와 다르면 그 내용을 돌려준다."""
     problems = []
+    split = "validation" if report.get("phase") == "development" else "test"
+    failures = []
     for name, value in report["models"].items():
-        recomputed = bool(gate(value["test"]))
-        if recomputed != bool(value.get("gate_reasons")):
-            problems.append(f"{name}: 보고된 합격 여부와 지표 재계산이 다름")
-    if report["gate"].get("test_opened"):
-        everyone_passes = bool(report["models"]) and not any(gate(m["test"]) for m in report["models"].values())
-        if everyone_passes != bool(report["gate"].get("passed")):
+        failed = bool(gate(value[split]))
+        if failed:
+            failures.append(name)
+        if failed != bool(value.get("gate_reasons")):
+            problems.append(f"{name} 모델의 판정과 지표 재계산이 다름")
+    g = report["gate"]
+    if report["models"]:
+        if (not failures) != g.get("passed"):
             problems.append("gate.passed 가 모델별 재계산 결과와 다름")
+        if set(failures) != set(str(x) for x in g["reasons"]):
+            problems.append("gate.reasons 와 기준 미달 모델 목록이 다름")
+        if report["leakage"].get("flags"):
+            problems.append("감사 플래그가 남은 채로 채점됨")
+    if bool(report["leakage"].get("overridden")) != g.get("provisional"):
+        problems.append("감사 기준 재지정과 잠정 판정이 다름")
+    if "phase" in report:
+        expected = "BLOCKED(LEAKAGE_SUSPECTED)" if not report["models"] else classify(report)
+        if report.get("verdict") != expected:
+            problems.append("verdict 가 단계별 재계산과 다름")
     return problems
 
 
 def warnings_for(report: dict[str, Any], path: Path) -> list[str]:
     found = []
-    if "invalid_positions" in report["validation"]:
-        found.append("validation.invalid_positions 가 남아 있음 — 커밋 전에 제거해야 하는 행 번호 목록")
+    if any("invalid_positions" in part for part in _validation_groups(report)):
+        found.append("validation.invalid_positions 에 원본 행 번호가 있음")
     if path.stat().st_size > MAX_COMMIT_BYTES:
-        found.append(f"파일이 {path.stat().st_size:,} 바이트 — 1MB 초과, models/leakage/gate/data 요약만 남길 것")
-    suspicious = [name for name, m in report["models"].items() if m["test"]["r2"] >= SUSPICIOUS_R2]
+        found.append(f"파일이 {path.stat().st_size:,} 바이트로 1MB 초과")
+    dev = report.get("phase") == "development"
+    split = "validation" if dev else "test"
+    suspicious = [name for name, m in report["models"].items() if m[split]["r2"] >= SUSPICIOUS_R2]
     if suspicious:
-        found.append(f"테스트 R² {SUSPICIOUS_R2} 이상 {suspicious} — 합격이 아니라 누수 의심으로 피처를 다시 점검")
+        found.append(f"{split} R² {SUSPICIOUS_R2} 이상 {suspicious} 누수 의심으로 피처 재점검")
     if report.get("operational_validation") is not False:
-        found.append("operational_validation 이 false 가 아님 — 개발용 규칙 결과를 운영 검증으로 표기하면 안 됨")
+        found.append("operational_validation 이 false 가 아님")
     if report["leakage"].get("overridden"):
-        found.append(f"임계값 재지정 {report['leakage']['overridden']} — 결과는 PROVISIONAL, 운영 근거 불가")
+        found.append(f"임계값 재지정 {report['leakage']['overridden']} 결과는 PROVISIONAL, 운영 근거 불가")
     return found
 
 
 def summarize(path: Path) -> RunSummary:
     report = load_report(path)
-    validation = report["validation"]
     return RunSummary(
-        name=path.name, verdict=classify(report), rows=report["data"].get("rows", 0),
-        date_range=report["data"].get("date_range", []), models=report["models"],
+        name=path.name, verdict=classify(report), rows=report["data"]["rows"],
+        date_range=report["data"]["date_range"], models=report["models"],
         flags=report["leakage"].get("flags", []), overridden=report["leakage"].get("overridden", []),
-        thresholds=report["leakage"].get("thresholds", {}), violations=validation.get("violations", []),
-        problems=consistency_problems(report), warnings=warnings_for(report, path))
+        thresholds=report["leakage"].get("thresholds", {}),
+        violations=[item for part in _validation_groups(report) for item in part.get("violations", [])],
+        problems=consistency_problems(report), warnings=warnings_for(report, path),
+        phase=report.get("phase", "legacy"), holdout_accessed=report.get("holdout_accessed"))
 
 
 def pick_representative(runs: Sequence[RunSummary]) -> RunSummary:
-    """마지막 CLEAN 실행, 없으면 테스트 구간을 연 마지막 실행, 그것도 없으면 마지막 실행."""
+    """A consumed or blocked final cannot be superseded by a legacy or development run."""
+    for r in reversed(runs):
+        if r.phase == "final":
+            return r
+    current = [r for r in runs if r.phase == "development"]
+    if current:
+        return current[-1]
     for accepted in (lambda r: r.verdict.startswith("CLEAN"), lambda r: r.verdict != "LEAKAGE_BLOCKED"):
         candidates = [run for run in runs if accepted(run)]
         if candidates:
@@ -131,23 +223,37 @@ def render_history(runs: Sequence[RunSummary]) -> list[str]:
 
 def render_models(run: RunSummary) -> list[str]:
     if not run.models:
-        return ["테스트 구간을 열지 않아 모델 지표 없음 (LEAKAGE_BLOCKED)."]
+        return ["누수 의심으로 채점을 보류했습니다. (LEAKAGE_BLOCKED)"]
+    if run.phase == "development":
+        lines = ["| 모델 | 검증 R² | 검증 MAPE | 개발 기준 |", "|---|---|---|---|"]
+        for name, value in run.models.items():
+            val = value["validation"]
+            lines.append(f"| {name} | {val['r2']:.4f} | {val['mape']:.2%} | "
+                         f"{'충족' if not gate(val) else '미달'} |")
+        return lines
     lines = ["| 모델 | 검증 R² | 검증 MAPE | 테스트 R² | 테스트 MAPE | 괴리율 평균 % | 괴리율 중앙 % | 합격선 |",
              "|---|---|---|---|---|---|---|---|"]
     for name, value in run.models.items():
         val, test = value["validation"], value["test"]
-        lines.append(f"| {name} | {val['r2']:.4f} | {val['mape']:.4f} | {test['r2']:.4f} | {test['mape']:.4f} "
+        lines.append(f"| {name} | {val['r2']:.4f} | {val['mape']:.2%} | {test['r2']:.4f} | {test['mape']:.2%} "
                      f"| {test.get('discrepancy', float('nan')):.2f} | {test.get('median_discrepancy', float('nan')):.2f} "
                      f"| {'합격' if not gate(test) else '미달'} |")
     return lines
 
 
 def render_representative(run: RunSummary) -> list[str]:
-    lines = [f"## 대표 실행: {run.name} — {run.verdict}",
-             f"- 행 수 {run.rows:,}, 기간 {' ~ '.join(run.date_range) or '알 수 없음'}",
-             f"- 합격선: R² > {R2_TARGET}, MAPE < {MAPE_TARGET}",
-             f"- 모델 {run.passed_models}/{len(run.models)} 합격"
-             + (f", 최고 테스트 R² 모델 {run.best_model}" if run.models else "")]
+    phase = {"development": "개발", "final": "최종", "legacy": "이전 형식"}[run.phase]
+    split = "검증" if run.phase == "development" else "테스트"
+    data_label = "행 수" if run.phase == "legacy" else "개발 구간 행 수"
+    lines = [f"## 대표 실행 {run.name} · {phase} · {run.verdict}",
+             f"- {data_label} {run.rows:,}, 기간 {' ~ '.join(run.date_range) or '알 수 없음'}"]
+    if run.phase == "development":
+        lines.append("- 개발 검증 전용입니다. 최종 구간을 사용하지 않았습니다.")
+    if run.phase == "final":
+        lines.append(f"- 최종 시도 소진, 최종 구간 접근 {'예' if run.holdout_accessed else '아니요'}")
+    if run.models:
+        lines += [f"- {split} 기준 R² > {R2_TARGET}, MAPE < {MAPE_TARGET:.1%}",
+                  f"- 기준 충족 모델 {run.passed_models}/{len(run.models)}, 최고 {split} R² 모델 {run.best_model}"]
     for item in run.violations:
         lines.append(f"- 검증 규칙 {item.get('rule')}({item.get('column')}): {item.get('count')}건")
     for flag in run.flags:
@@ -179,11 +285,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     except DataValidationError as error:
         print(f"입력 오류: {error}", file=sys.stderr)
         return EXIT_INPUT
+    if sum(run.phase == "final" for run in runs) > 1:
+        print("한 이력에서 최종 보고서는 하나만 점검할 수 있습니다.", file=sys.stderr)
+        return EXIT_INPUT
     representative = pick_representative(runs)
     text = render(runs, representative)
     print(text)
     if args.out:
-        args.out.write_text(text + "\n", encoding="utf-8")
+        try:
+            with args.out.open("x", encoding="utf-8") as output:
+                output.write(text + "\n")
+        except OSError as error:
+            print(f"출력 오류 {error}", file=sys.stderr)
+            return EXIT_INPUT
     return exit_code(representative)
 
 

@@ -65,14 +65,14 @@ def _write_fixture(root: Path, *, n: int, id_pool: int, noise: float) -> Path:
     return data_root
 
 
-def _run_cli(monkeypatch, data_root: Path, out: Path) -> int:
+def _run_cli(monkeypatch, data_root: Path, out: Path, *extra: str) -> int:
     argv = [
         "real_data_eval.py",
         "--data-root", str(data_root),
         "--manifest", str(data_root / "manifest.json"),
         "--table", "trades", "--target", "price", "--time-col", "trade_date",
         "--key-cols", "complex_id", "--features", "area", "floor", "build_year",
-        "--out", str(out),
+        "--study-dir", str(data_root.parent / "study"), "--out", str(out), *extra,
     ]
     monkeypatch.setattr(sys, "argv", argv)
     return main()
@@ -88,14 +88,27 @@ class TestRealDataEvalCli:
 
         report = json.loads(out.read_text(encoding="utf-8"))
         assert report["leakage"]["flags"] == []
-        assert report["gate"]["test_opened"] is True
+        assert report["gate"]["test_opened"] is False
         assert set(report["models"]) == {
             "linear", "decision_tree", "random_forest",
             "gradient_boosting", "xgboost", "lightgbm", "voting",
         }
         for scores in report["models"].values():
-            assert set(scores["test"]) == {"r2", "mape", "mae", "discrepancy", "median_discrepancy"}
-        assert code in (0, 3)  # 3 if these particular random models miss the CLAUDE.md gate
+            assert "test" not in scores
+            assert set(scores["validation"]) == {"r2", "mape", "mae", "discrepancy", "median_discrepancy"}
+        assert code in (0, 3)
+        final_out = tmp_path / "final_report.json"
+        code = _run_cli(monkeypatch, data_root, final_out, "--phase", "final", "--approved-attempt", "1")
+        final = json.loads(final_out.read_text(encoding="utf-8"))
+        assert final["gate"]["test_opened"] is True
+        assert set(final["models"]) == set(report["models"])
+        assert all("test" in score for score in final["models"].values())
+        assert all(final["models"][name]["validation"] == report["models"][name]["validation"]
+                   for name in final["models"])
+        assert code in (0, 3)
+        assert _run_cli(monkeypatch, data_root, tmp_path / "repeat.json", "--phase", "final",
+                        "--approved-attempt", "1") == 75
+        assert not (tmp_path / "repeat.json").exists()
 
     def test_group_leakage_blocks_the_test_set(self, tmp_path, monkeypatch):
         """같은 단지가 분할 전체에 반복되면(ID 풀이 작으면) 테스트셋을 열지 않고 종료한다."""

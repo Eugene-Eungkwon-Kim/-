@@ -187,7 +187,11 @@ class TestAgainstRealEvaluator:
         run = check.summarize(path)
 
         assert run.models and run.problems == [] and run.rows == report["data"]["rows"]
-        assert run.verdict in {"CLEAN_PASS", "CLEAN_FAIL", "LEAKAGE_BLOCKED"}
+        # The separated evaluator deliberately returns validation metrics only.
+        assert run.verdict == report["verdict"] == "DEVELOPMENT_CLEAN"
+        assert run.holdout_accessed is False and not report["gate"]["test_opened"]
+        assert "test" not in run.models["linear"]
+        assert check.exit_code(run) == check.EXIT_NOT_PASS
 
     @pytest.mark.parametrize("name", ["linear"])
     def test_summary_renders_for_real_report(self, tmp_path, name):

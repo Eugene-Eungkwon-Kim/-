@@ -170,6 +170,10 @@ def test_database_table_flows_into_evaluation(tmp_path: Path, monkeypatch: pytes
     for name in ("audit_correlations", "audit_feature_dependence", "audit_split_gap"):
         monkeypatch.setattr(evaluation, name, lambda *_: [])
     monkeypatch.setattr(evaluation, "model_registry", lambda: {"baseline": DummyRegressor()})
-    report = evaluation.run(root, "price", "when", ["parcel"], manifest=manifest, table="trades",
-                            features=["a", "b"])
-    assert report["gate"]["test_opened"] and report["data"]["rows"] == count
+    before = path.read_bytes()
+    kw = dict(manifest=manifest, table="trades", features=["a", "b"], study_dir=tmp_path / "study")
+    report = evaluation.run(root, "price", "when", ["parcel"], **kw)
+    assert not report["gate"]["test_opened"] and report["data"]["rows"] == int(count * .85)
+    final = evaluation.run(root, "price", "when", ["parcel"], **kw, phase="final", approved_attempt=1)
+    assert final["gate"]["test_opened"] and final["data"]["holdout_rows"] == count - int(count * .85)
+    assert path.read_bytes() == before
