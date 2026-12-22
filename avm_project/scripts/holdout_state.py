@@ -8,7 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from exceptions import DataValidationError
 
@@ -50,7 +50,7 @@ def _write_once(path: Path, value: dict) -> None:
 
 
 @contextmanager
-def study_lock(directory: Path):
+def study_lock(directory: Path) -> Iterator[None]:
     directory.mkdir(parents=True, exist_ok=True)
     lock = directory / "study.lock"
     try:
@@ -94,12 +94,12 @@ class Study:
     def record_development(self, number: int, report: dict) -> None:
         _write_once(self.directory / f"attempt-{number}.report.json", report)
 
-    def claim_final(self, number: int, config: dict) -> dict[str, Any]:
+    def approved_development(self, number: int, config: dict) -> dict[str, Any]:
+        """Verify, without consuming anything, that this attempt may be approved for the final."""
         if not 1 <= number <= MAX_DEVELOPMENT_ATTEMPTS:
             raise DataValidationError("Select an existing development attempt 1..3")
         claim = _load(self.directory / f"attempt-{number}.claim.json")
-        report_path = self.directory / f"attempt-{number}.report.json"
-        report = _load(report_path)
+        report = _load(self.directory / f"attempt-{number}.report.json")
         if (claim.get("config") != config or report.get("configuration") != config
                 or report.get("phase") != "development" or report.get("attempt") != number
                 or report.get("gate", {}).get("test_opened") is not False
@@ -108,11 +108,19 @@ class Study:
             raise DataValidationError("Final requires a completed, audit-clear development attempt and identical configuration")
         if any("test" in item or "validation" not in item for item in report["models"].values()):
             raise DataValidationError("Invalid development evidence")
+        return report
+
+    def claim_final(self, number: int, config: dict) -> dict[str, Any]:
+        report = self.approved_development(number, config)
         _write_once(self.directory / "final.claim.json", {
             "approved_attempt": number, "config": config,
-            "development_report_sha256": file_digest(report_path),
+            "development_report_sha256": file_digest(self.directory / f"attempt-{number}.report.json"),
         })
         return report
+
+    def record_abort(self, label: str, error_type: str, message: str) -> None:
+        """Diagnostic marker for a claimed run that ended without a report; never reopens the claim."""
+        _write_once(self.directory / f"{label}.abort.json", {"error_type": error_type, "message": message})
 
     def record_final(self, report: dict) -> None:
         _write_once(self.directory / "final.report.json", report)

@@ -17,7 +17,7 @@ import math
 import sys
 import sqlite3
 from importlib.metadata import version
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -35,7 +35,7 @@ from exceptions import DataValidationError
 from leakage_audit import (CORR_THRESHOLD, DROP_R2_THRESHOLD, GROUP_OVERLAP_THRESHOLD, SPLIT_GAP_THRESHOLD,
                            audit_correlations, audit_feature_dependence, audit_group_overlap, audit_split_gap)
 from prediction_metrics import relative_errors_pct
-from real_data_contract import (development_rules, enforce, load_manifest, numeric_series, read_mapped_frame,
+from real_data_contract import (TableSpec, development_rules, enforce, load_manifest, numeric_series, read_mapped_frame,
                                 validate_transactions)
 from holdout_state import Study, file_digest, study_lock
 from study_ledger import dataset_id, record, reconcile
@@ -43,6 +43,7 @@ from temporal_split import temporal_split
 
 R2_TARGET = 0.84
 MAPE_TARGET = 0.105
+MAX_INVALID_TIMESTAMP_RATE = 0.05
 
 
 def evaluate_model(model: Any, X_test: pd.DataFrame, y_test: pd.Series) -> dict[str, float]:
@@ -123,15 +124,20 @@ def resolve_audit_thresholds(overrides: dict[str, float] | None) -> tuple[dict[s
     return effective, sorted(name for name, value in effective.items() if value != AUDIT_DEFAULTS[name])
 
 
-def _leakage(parts: Sequence[pd.DataFrame], features: Sequence[str], target: str,
-             time_col: str, keys: Sequence[str], limits: dict[str, float]) -> list[dict]:
-    train, val = parts
-    development = pd.concat([train, val], ignore_index=True)
-    X = development[list(features)].apply(numeric_series)
+def _development_matrix(train: pd.DataFrame, val: pd.DataFrame, features: Sequence[str]) -> pd.DataFrame:
+    X = pd.concat([train, val], ignore_index=True)[list(features)].apply(numeric_series)
     if X.isna().any().any():
         raise DataValidationError("Leakage audits require complete development features")
     if len(X.columns) < 2 or len(X) < 10:
         raise DataValidationError("Leakage audits need two features and ten development rows")
+    return X
+
+
+def _leakage(parts: Sequence[pd.DataFrame], features: Sequence[str], target: str,
+             time_col: str, keys: Sequence[str], limits: dict[str, float]) -> list[dict]:
+    train, val = parts
+    development = pd.concat([train, val], ignore_index=True)
+    X = _development_matrix(train, val, features)
     with contextlib.redirect_stdout(io.StringIO()):
         flags = audit_correlations(X.assign(**{target: development[target]}), target, limits["correlation"])
         flags += audit_feature_dependence(X, development[target], limits["dependence"])
@@ -183,64 +189,98 @@ def _clean_partition(frame: pd.DataFrame, target: str, time_col: str,
                                     for item in validation.violations]}
 
 
-def _evaluate(frame: pd.DataFrame, target: str, time_col: str, key_cols: Sequence[str],
-              features: Sequence[str], models: dict[str, Any] | None,
-              audit_thresholds: dict[str, float] | None, *,
-              approved: dict | None = None) -> dict[str, Any]:
-    final = approved is not None
-    phase = "final" if final else "development"
-    _check_columns(frame, target, time_col, key_cols, features)
-    limits, overridden = resolve_audit_thresholds(audit_thresholds)
-    # Only timestamps determine membership; filtering price/keys cannot move boundaries.
-    frame = frame.copy().reset_index(drop=True)
-    frame[time_col] = pd.to_datetime(frame[time_col], errors="coerce", utc=True)
-    if (frame[time_col].isna().any()
-            or (frame[time_col].dt.normalize() > pd.Timestamp.now(tz="UTC").normalize()).any()):
-        raise DataValidationError("Invalid/future timestamp: reviewed snapshot required before splitting")
-    raw_train, raw_val, raw_test = _partition(frame, time_col)
-    boundaries = {"train_end": str(raw_train[time_col].max()),
-                  "validation_end": str(raw_val[time_col].max())}
-    if final and boundaries != approved.get("boundaries"):
+@dataclass(frozen=True)
+class Request:
+    target: str
+    time_col: str
+    key_cols: tuple[str, ...]
+    features: tuple[str, ...]
+    limits: dict[str, float]
+    overridden: list[str]
+
+
+@dataclass(frozen=True)
+class Prepared:
+    train: pd.DataFrame
+    val: pd.DataFrame
+    raw_test: pd.DataFrame
+    boundaries: dict[str, str]
+    as_of: str
+    timestamps: dict[str, Any]
+    validation: dict[str, Any]
+
+
+def _as_of(approved: dict | None) -> str:
+    if approved is None:
+        return str(pd.Timestamp.now(tz="UTC").date())
+    value = approved.get("as_of")
+    if not isinstance(value, str):
+        raise DataValidationError("Approved development report lacks as_of")
+    return value
+
+
+def _timestamp_filter(frame: pd.DataFrame, time_col: str, as_of: str) -> tuple[pd.DataFrame, dict]:
+    """Drop rows by timestamp alone, so price/key filtering can never move split boundaries."""
+    stamps = pd.to_datetime(frame[time_col], errors="coerce", utc=True)
+    invalid = stamps.isna() | (stamps.dt.normalize() > pd.Timestamp(as_of, tz="UTC"))
+    count, rows = int(invalid.sum()), len(frame)
+    summary = {"rows": rows, "invalid_rows": count, "error_rate": count / rows if rows else 1.0}
+    if rows == 0 or summary["error_rate"] > MAX_INVALID_TIMESTAMP_RATE:
+        raise DataValidationError(f"Invalid/future timestamps in {count}/{rows} rows exceed the limit")
+    return frame.assign(**{time_col: stamps})[~invalid].reset_index(drop=True), summary
+
+
+def _prepare(frame: pd.DataFrame, req: Request, approved: dict | None = None) -> Prepared:
+    """Every structural check that needs no claim; failures here must not consume an attempt."""
+    _check_columns(frame, req.target, req.time_col, req.key_cols, req.features)
+    as_of = _as_of(approved)
+    kept, stamps = _timestamp_filter(frame, req.time_col, as_of)
+    raw_train, raw_val, raw_test = _partition(kept, req.time_col)
+    boundaries = {"train_end": str(raw_train[req.time_col].max()),
+                  "validation_end": str(raw_val[req.time_col].max())}
+    if approved is not None and boundaries != approved.get("boundaries"):
         raise DataValidationError("Frozen split boundaries changed")
-    train, train_validation = _clean_partition(raw_train, target, time_col, key_cols)
-    val, val_validation = _clean_partition(raw_val, target, time_col, key_cols)
-    development = pd.concat([train, val], ignore_index=True)
-    flags = _leakage((train, val), features, target, time_col, key_cols, limits)
-    report = {"phase": phase, "boundaries": boundaries,
-              "gate_scope": "test" if final else "validation",
-              "holdout_accessed": False, "final_claim_consumed": final,
-              "data": {"rows": len(development), "date_range": [str(development[time_col].min()),
-                                                                 str(development[time_col].max())],
-                       "scope": "development"},
-              "validation": {"train": train_validation, "validation": val_validation},
-              "rules_source": "DEVELOPMENT_DEFAULTS_NOT_RUNBOOK",
-              "leakage": {"flags": flags, "thresholds": limits, "overridden": overridden,
-                          "holdout_group_audit": "deferred" if not final else "not_run"},
-              "models": {}, "operational_validation": False}
-    report["gate"] = {"passed": False, "reasons": ["LEAKAGE_SUSPECTED"],
-                      "test_opened": False, "provisional": bool(overridden)}
-    report["verdict"] = "BLOCKED(LEAKAGE_SUSPECTED)"
-    if flags:
-        return report
-    if final:
-        # Audits and validation using holdout labels/keys occur only after the final claim.
-        report["holdout_accessed"] = True
-        test, test_validation = _clean_partition(raw_test, target, time_col, key_cols)
-        with contextlib.redirect_stdout(io.StringIO()):
-            flags += [{**flag, "split": "train_test"}
-                      for flag in audit_group_overlap(train, test, list(key_cols), limits["group_overlap"])]
-        report["leakage"]["holdout_group_audit"] = "completed"
-        report["validation"]["test"] = test_validation
-        report["data"]["holdout_rows"] = len(test)
-        report["data"]["holdout_date_range"] = [str(test[time_col].min()), str(test[time_col].max())]
-        if flags:
-            return report
-        split, evaluation = "test", test
-    else:
-        split, evaluation = "validation", val
-    registry = model_registry() if models is None else models
-    scores = _score_models(train, evaluation, features, target, registry, split=split)
-    if final:
+    train, train_validation = _clean_partition(raw_train, req.target, req.time_col, req.key_cols)
+    val, val_validation = _clean_partition(raw_val, req.target, req.time_col, req.key_cols)
+    _development_matrix(train, val, req.features)
+    return Prepared(train, val, raw_test, boundaries, as_of, stamps,
+                    {"train": train_validation, "validation": val_validation})
+
+
+def _base_report(prep: Prepared, req: Request, final: bool, flags: list[dict]) -> dict[str, Any]:
+    development = pd.concat([prep.train, prep.val], ignore_index=True)
+    dates = development[req.time_col]
+    return {"phase": "final" if final else "development", "boundaries": prep.boundaries,
+            "as_of": prep.as_of, "timestamp_filter": prep.timestamps, "gate_scope": "test" if final else "validation",
+            "holdout_accessed": False, "final_claim_consumed": final,
+            "data": {"rows": len(development), "date_range": [str(dates.min()), str(dates.max())],
+                     "scope": "development"},
+            "validation": dict(prep.validation), "rules_source": "DEVELOPMENT_DEFAULTS_NOT_RUNBOOK",
+            "leakage": {"flags": flags, "thresholds": req.limits, "overridden": req.overridden,
+                        "holdout_group_audit": "not_run" if final else "deferred"},
+            "models": {}, "operational_validation": False,
+            "gate": {"passed": False, "reasons": ["LEAKAGE_SUSPECTED"], "test_opened": False,
+                     "provisional": bool(req.overridden)},
+            "verdict": "BLOCKED(LEAKAGE_SUSPECTED)"}
+
+
+def _audit_holdout(prep: Prepared, req: Request, report: dict[str, Any]) -> pd.DataFrame:
+    """Holdout labels and keys are first touched here, after the final claim."""
+    report["holdout_accessed"] = True
+    test, test_validation = _clean_partition(prep.raw_test, req.target, req.time_col, req.key_cols)
+    with contextlib.redirect_stdout(io.StringIO()):
+        found = audit_group_overlap(prep.train, test, list(req.key_cols), req.limits["group_overlap"])
+    report["leakage"]["flags"] += [{**flag, "split": "train_test"} for flag in found]
+    report["leakage"]["holdout_group_audit"] = "completed"
+    report["validation"]["test"] = test_validation
+    report["data"]["holdout_rows"] = len(test)
+    report["data"]["holdout_date_range"] = [str(test[req.time_col].min()), str(test[req.time_col].max())]
+    return test
+
+
+def _finish(report: dict[str, Any], scores: dict[str, Any], split: str, req: Request,
+            approved: dict | None) -> None:
+    if approved is not None:
         if set(scores) != set(approved["models"]):
             raise DataValidationError("Frozen model registry changed")
         for name, score in scores.items():
@@ -248,18 +288,42 @@ def _evaluate(frame: pd.DataFrame, target: str, time_col: str, key_cols: Sequenc
     passed = bool(scores) and all(not score["gate_reasons"] for score in scores.values())
     report["models"] = scores
     report["gate"] = {"passed": passed, "reasons": [name for name, score in scores.items() if score["gate_reasons"]],
-                      "test_opened": final, "provisional": bool(overridden)}
+                      "test_opened": approved is not None, "provisional": bool(req.overridden)}
     report["gate_scope"] = split
-    label = "PROVISIONAL" if overridden else "CLEAN"
-    report["verdict"] = (label + ("_PASS" if passed else "_FAIL")) if final else "DEVELOPMENT_" + label
+    label = "PROVISIONAL" if req.overridden else "CLEAN"
+    report["verdict"] = (label + ("_PASS" if passed else "_FAIL")) if approved is not None else "DEVELOPMENT_" + label
+
+
+def _evaluate(prep: Prepared, req: Request, models: dict[str, Any] | None, *,
+              approved: dict | None = None) -> dict[str, Any]:
+    final = approved is not None
+    flags = _leakage((prep.train, prep.val), req.features, req.target, req.time_col, req.key_cols, req.limits)
+    report = _base_report(prep, req, final, flags)
+    if flags:
+        return report
+    split, evaluation = "validation", prep.val
+    if final:
+        split, evaluation = "test", _audit_holdout(prep, req, report)
+        if report["leakage"]["flags"]:
+            return report
+    registry = model_registry() if models is None else models
+    scores = _score_models(prep.train, evaluation, req.features, req.target, registry, split=split)
+    _finish(report, scores, split, req, approved)
     return report
+
+
+def _request(target: str, time_col: str, key_cols: Sequence[str], features: Sequence[str],
+             audit_thresholds: dict[str, float] | None) -> Request:
+    limits, overridden = resolve_audit_thresholds(audit_thresholds)
+    return Request(target, time_col, tuple(key_cols), tuple(features), limits, overridden)
 
 
 def evaluate_frame(frame: pd.DataFrame, target: str, time_col: str, key_cols: Sequence[str],
                    features: Sequence[str], models: dict[str, Any] | None = None,
                    audit_thresholds: dict[str, float] | None = None) -> dict[str, Any]:
     """Untracked development-only API; not eligible for final approval."""
-    return _evaluate(frame, target, time_col, key_cols, features, models, audit_thresholds)
+    req = _request(target, time_col, key_cols, features, audit_thresholds)
+    return _evaluate(_prepare(frame, req), req, models)
 
 
 def _snapshot_digest(path: Path) -> str:
@@ -282,6 +346,31 @@ def _implementation_identity(source_format: str) -> dict:
             "packages": {name: version(name) for name in packages}}
 
 
+def _select_spec(data_root: str | Path, manifest: Path, table: str) -> tuple[Path, TableSpec]:
+    root = resolve_data_root(str(data_root)).root.resolve()
+    specs = [spec for spec in load_manifest(manifest) if spec.name == table]
+    if len(specs) != 1 or not specs[0].path.resolve().is_relative_to(root):
+        raise DataValidationError("Requested table must exist in the manifest and remain under the data root")
+    return root, specs[0]
+
+
+def _read_frozen(spec: TableSpec) -> tuple[pd.DataFrame, str]:
+    source = spec.path.resolve()
+    digest = _snapshot_digest(source)
+    frame = read_mapped_frame(spec)
+    if _snapshot_digest(source) != digest:
+        raise DataValidationError("Source changed during read; do not reuse a consumed final")
+    return frame, digest
+
+
+def _study_identity(spec: TableSpec, table: str, req: Request, digest: str) -> dict[str, Any]:
+    return {"source_sha256": digest, "source_format": spec.source_format, "source_table": spec.table,
+            "table": table, "columns": spec.columns, "dtypes": spec.dtypes, "encoding": spec.encoding,
+            "target": req.target, "time_col": req.time_col, "key_cols": list(req.key_cols),
+            "implementation": _implementation_identity(spec.source_format),
+            "split_policy": "chronological_raw_70_15_15_strict_dates_v1"}
+
+
 def _checked_ledger(ledger: Path | None, root: Path, study_dir: Path) -> Path | None:
     if ledger is None:
         return None
@@ -291,10 +380,52 @@ def _checked_ledger(ledger: Path | None, root: Path, study_dir: Path) -> Path | 
     return resolved
 
 
-def _claim(study: Study, phase: str, approved_attempt: int | None, config: dict) -> tuple[dict | None, int, str]:
-    if phase == "final":
-        return study.claim_final(approved_attempt, config), approved_attempt, "final_claim"
-    return None, study.claim_development(config), "development_claim"
+def _claim(study: Study, final: bool, approved_attempt: int | None, config: dict,
+           ledger: Path | None, dataset: str) -> int:
+    if final:
+        study.claim_final(approved_attempt, config)
+        number, event = approved_attempt, "final_claim"
+    else:
+        number, event = study.claim_development(config), "development_claim"
+    if ledger:
+        evidence = file_digest(study.directory / f"attempt-{number}.report.json") if final else None
+        record(ledger, dataset, event, number, config, evidence)
+    return number
+
+
+def _evaluate_claimed(study: Study, label: str, prep: Prepared, req: Request,
+                      approved: dict | None) -> dict[str, Any]:
+    """The claim is already consumed; leave a diagnostic marker if evaluation aborts."""
+    try:
+        return _evaluate(prep, req, None, approved=approved)
+    except Exception as exc:
+        message = str(exc)[:300] if isinstance(exc, DataValidationError) else ""
+        with contextlib.suppress(DataValidationError):
+            study.record_abort(label, type(exc).__name__, message)
+        raise
+
+
+def _run_study(study_dir: Path, identity: dict, req: Request, frame: pd.DataFrame, digest: str, *,
+               final: bool, approved_attempt: int | None, ledger: Path | None, dataset: str) -> dict[str, Any]:
+    config = {"features": list(req.features), "audit_thresholds": req.limits}
+    with study_lock(study_dir):
+        if ledger:
+            reconcile(ledger, dataset, study_dir)
+        study = Study(study_dir, identity, final=True) if final else None
+        approved = study.approved_development(approved_attempt, config) if final else None
+        prep = _prepare(frame, req, approved)
+        study = study or Study(study_dir, identity, final=False)
+        number = _claim(study, final, approved_attempt, config, ledger, dataset)
+        report = _evaluate_claimed(study, "final" if final else f"attempt-{number}", prep, req, approved)
+        report.update(configuration=config, snapshot_sha256=digest, attempt=number,
+                      ledger_recorded=ledger is not None)
+        if not final:
+            study.record_development(number, report)
+            return report
+        report["approved_development_attempt"] = number
+        report["approved_development_report_sha256"] = file_digest(study_dir / f"attempt-{number}.report.json")
+        study.record_final(report)
+        return report
 
 
 def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[str], *,
@@ -310,11 +441,7 @@ def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[st
         raise DataValidationError("Final requires study directory and approved development attempt")
     if phase == "development" and approved_attempt is not None:
         raise DataValidationError("Approval is final-only")
-    root = resolve_data_root(str(data_root)).root.resolve()
-    specs = [spec for spec in load_manifest(manifest) if spec.name == table]
-    if len(specs) != 1 or not specs[0].path.resolve().is_relative_to(root):
-        raise DataValidationError("Requested table must exist in the manifest and remain under the data root")
-    spec = specs[0]
+    root, spec = _select_spec(data_root, manifest, table)
     if study_dir is None:
         return evaluate_frame(read_mapped_frame(spec), target, time_col, key_cols, features,
                               audit_thresholds=audit_thresholds)
@@ -322,39 +449,11 @@ def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[st
     if study_dir.is_relative_to(root):
         raise DataValidationError("Study evidence must be outside the source data root")
     ledger = _checked_ledger(ledger, root, study_dir)
-    limits, _ = resolve_audit_thresholds(audit_thresholds)
-    source = spec.path.resolve()
-    source_hash = _snapshot_digest(source)
-    identity = {"source_sha256": source_hash, "source_format": spec.source_format,
-                "source_table": spec.table, "table": table, "columns": spec.columns,
-                "dtypes": spec.dtypes, "encoding": spec.encoding, "target": target,
-                "time_col": time_col, "key_cols": list(key_cols), "implementation": _implementation_identity(spec.source_format),
-                "split_policy": "chronological_raw_70_15_15_strict_dates_v1"}
-    config = {"features": list(features), "audit_thresholds": limits}
-    dataset = dataset_id(source_hash, spec.table, table)
-    with study_lock(study_dir):
-        if ledger:
-            reconcile(ledger, dataset, study_dir)
-        study = Study(study_dir, identity, final=phase == "final")
-        approved, number, event = _claim(study, phase, approved_attempt, config)
-        if ledger:
-            evidence = file_digest(study_dir / f"attempt-{number}.report.json") if phase == "final" else None
-            record(ledger, dataset, event, number, config, evidence)
-        frame = read_mapped_frame(spec)
-        if _snapshot_digest(source) != source_hash:
-            raise DataValidationError("Source changed during read; do not reuse a consumed final")
-        report = _evaluate(frame, target, time_col, key_cols, features, None, limits, approved=approved)
-        report["configuration"] = config
-        report["snapshot_sha256"] = source_hash
-        report["attempt"] = number
-        report["ledger_recorded"] = ledger is not None
-        if phase == "final":
-            report["approved_development_attempt"] = number
-            report["approved_development_report_sha256"] = file_digest(study_dir / f"attempt-{number}.report.json")
-            study.record_final(report)
-        else:
-            study.record_development(number, report)
-        return report
+    req = _request(target, time_col, key_cols, features, audit_thresholds)
+    frame, digest = _read_frozen(spec)
+    dataset = dataset_id(digest, spec.table, table)
+    return _run_study(study_dir, _study_identity(spec, table, req, digest), req, frame, digest,
+                      final=phase == "final", approved_attempt=approved_attempt, ledger=ledger, dataset=dataset)
 
 
 def parse_threshold_args(items: Sequence[str]) -> dict[str, float]:
