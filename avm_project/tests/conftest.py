@@ -2,6 +2,11 @@
 Pytest configuration and shared fixtures
 """
 
+import os
+
+# gRPC(pymilvus)의 fork 후 처리가 loky 의 close_fds 와 경쟁해 abort 한다. 임포트 전에 꺼야 한다 (LIMITATIONS §35).
+os.environ.setdefault("GRPC_ENABLE_FORK_SUPPORT", "0")
+
 import pytest
 from pathlib import Path
 import tempfile

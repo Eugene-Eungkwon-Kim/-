@@ -1175,3 +1175,41 @@ PC 연구는 `Study identity changed` 로 거부된다(§32 와 같은 성격). 
 
 **한계**: 해시 대조는 입력된 개발 보고서가 **저널의 원본과 같은 바이트**라는 가정이다. 편집·재저장하지 말고 그대로 커밋해야 한다(가이드와
 지침서에 명시). 저널의 `attempt-N.report.json` 자체는 점검기가 읽지 않는다. 실제 PC 결과로는 아직 돌려 보지 못했다.
+
+---
+
+## 35. `test_phase13_korea_model_trainer.py` 간헐 실패의 원인: gRPC 와 loky 의 fork 충돌 (2026-12-22, 조사 완료 · 수정 미적용)
+
+두 번 간헐 실패했다(12월 15일 CI 역순 갈래 `test_feature_columns_preserved`, 12월 22일 로컬 `test_run_all_pipeline`). 둘 다 전체 스위트 안에서만
+났고 그 파일 단독 실행(2회, 18/18)과 전체 스위트 4회 반복(803/803 x 4)은 통과해 재현되지 않았다. 처음 세운 가설(OpenMP 런타임 여러 벌, 중첩
+병렬 과다)은 **근거가 없어 폐기**했다 — 프로세스·메모리 한도는 여유가 있었고 CI 로그에 OpenMP·메모리 메시지가 없었다.
+
+**결정적 단서**: 12월 15일 CI 실패 로그의 `Captured stderr call` 에 gRPC 이벤트 엔진 오류 한 줄뿐이었다
+(`ev_epoll1_linux.cc: (event_engine) Epoll1Poller ... encountered epoll_wait error: Bad file descriptor`). gRPC 는 `pymilvus`(Milvus Lite)가
+쓰며, 앞선 RAG 테스트가 같은 pytest 프로세스에 gRPC 를 띄워 둔다.
+
+**재현**(합성 데이터, 같은 프로세스에서 작업 프로세스를 매번 새로 띄우며 `StackingRegressor(n_jobs=-1)` 적합 반복):
+| 조건 | 결과 |
+|---|---|
+| gRPC 없음 | 25회 중 중단 0 |
+| gRPC 가 떠 있음(기본값) | 40회 중 8회 중단(치명 오류 덤프 8, `epoll_wait` 오류 8), 별도 25회 시행에서는 2회가 `TerminatedWorkerError` 로 노출 |
+| gRPC 가 떠 있음 + `GRPC_ENABLE_FORK_SUPPORT=0` 또는 `false` | 각 40회 중 중단 0 |
+| 같은 설정을 코드에서 **pymilvus 임포트 전에** 지정 | 40회 중 중단 0 |
+| 같은 설정을 코드에서 **pymilvus 임포트 후에** 지정 | 40회 중 6회 중단 — 효과 없음 |
+
+**메커니즘**: loky 의 `fork_exec`(`joblib/externals/loky/backend/fork_exec.py`)는 `os.fork()` 직후 자식에서 `close_fds(keep_fds)` 로 모든
+파일 디스크립터를 닫고 `execve` 한다. 부모에 gRPC 가 있으면 gRPC 의 fork 후 처리가 자식에서 폴러 스레드를 되살리는데, 그 `epoll` 디스크립터를
+`close_fds` 가 닫아 버려 `execve` 가 끝나기 전에 폴러가 `EBADF` 로 `abort` 하는 경쟁이 생긴다. 크래시 덤프의 스택이 `fork_exec` 안에서
+멈춘 것이 이를 뒷받침한다. 경쟁이라 간헐적이고, 중단된 자식이 항상 `TerminatedWorkerError` 로 올라오는 것은 아니다(8회 중단에 노출 0건도 있었다).
+
+**영향 범위**: 앱·백엔드 코드에는 `joblib`/`n_jobs` 가 없고 `pymilvus` 는 `app/avm/rag_pipeline.py` 한 곳에서만 임포트한다. 학습 스크립트는 `rag_pipeline`
+을 임포트하지 않는다. 따라서 **운영 경로에서 충돌할 곳은 확인되지 않았고, RAG 테스트와 학습기 테스트가 한 pytest 프로세스에서 만나는 테스트
+환경 한정 문제**다.
+
+**수정(적용)**: `tests/conftest.py` 맨 위, 어떤 임포트보다 먼저 `os.environ.setdefault("GRPC_ENABLE_FORK_SUPPORT", "0")` 한 줄. 설정이 임포트 뒤면 소용없으므로 위치가 결정적이다. `setdefault` 라 개발자가 직접 지정한 값은 덮지 않는다. 운영 코드는 바꾸지 않았다.
+
+**회귀 테스트**: `tests/test_grpc_fork_safety.py` — gRPC(Milvus Lite)를 새로 띄운 하위 프로세스에서 loky 작업 프로세스를 60회 반복 생성해 `epoll_wait` 오류나 치명 오류 없이 끝나는지 본다(약 13초). 위험을 켜면(`GRPC_ENABLE_FORK_SUPPORT=1`) 4/4회, `conftest.py` 줄을 지우면 3/3회 실패하고, 수정 상태에서는 4/4회 통과함을 확인했다. 가벼운 작업으로도 몇 초 안에 재현되므로 학습기 전체를 돌릴 필요가 없다.
+
+**한계**: 재현은 합성 프로브로 했다 — 실패한 CI 실행 자체를 되살린 것은 아니다. 12월 22일 로컬 실패는 로그를 남기지 못해 같은 원인이라고 확인할 수
+없다(같은 파일의 같은 종류 간헐 실패라는 정황뿐이다). 이 환경에서 단독 시행의 중단율(8/40)은 실제 스위트의 실패율(약 35회 중 2회)보다 훨씬 높다 —
+프로브가 매 회 작업 프로세스를 새로 띄우기 때문이다.
