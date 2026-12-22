@@ -15,7 +15,7 @@ import math
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Iterator, Sequence
 
 from exceptions import DataValidationError
 from real_data_eval import MAPE_TARGET, R2_TARGET, gate
@@ -56,64 +56,77 @@ class RunSummary:
         return max(self.models, key=lambda name: self.models[name][self.split]["r2"], default="")
 
 
-def _validate(report: dict[str, Any]) -> None:
-    """Reject contradictory phase metadata instead of guessing from an absent test score."""
-    def require(ok: bool, message: str) -> None:
-        if not ok:
-            raise DataValidationError(message)
+def _require(ok: bool, message: str) -> None:
+    if not ok:
+        raise DataValidationError(message)
 
-    require(isinstance(report, dict) and all(isinstance(report.get(k), dict) for k in REQUIRED_KEYS),
-            "필수 보고서 항목이 없거나 형식이 다름")
-    phase = report.get("phase")
-    g, models, audit = report["gate"], report["models"], report["leakage"]
-    blocked = g.get("reasons") == ["LEAKAGE_SUSPECTED"]
-    require(all(type(g.get(k)) is bool for k in ("test_opened", "passed", "provisional")), "판정 값 오류")
-    require(isinstance(g.get("reasons"), list), "판정 사유 오류")
-    require(isinstance(audit.get("flags", []), list)
-            and all(isinstance(x, dict) and isinstance(x.get("check", ""), str) for x in audit.get("flags", []))
-            and isinstance(audit.get("overridden", []), list)
-            and all(isinstance(x, str) for x in audit.get("overridden", [])), "감사 내역 오류")
-    data = report["data"]
-    require(type(data.get("rows")) is int and data["rows"] >= 0 and isinstance(data.get("date_range"), list)
-            and all(isinstance(x, str) for x in data["date_range"]), "건수 또는 기간 오류")
-    require((not g["passed"] and not models) if blocked else bool(models), "차단 사유와 모델 유무 불일치")
+
+def _validate_gate(report: dict[str, Any], blocked: bool) -> None:
+    g, models, audit, data = report["gate"], report["models"], report["leakage"], report["data"]
+    _require(all(type(g.get(k)) is bool for k in ("test_opened", "passed", "provisional")), "판정 값 오류")
+    _require(isinstance(g.get("reasons"), list), "판정 사유 오류")
+    _require(isinstance(audit.get("flags", []), list)
+             and all(isinstance(x, dict) and isinstance(x.get("check", ""), str) for x in audit.get("flags", []))
+             and isinstance(audit.get("overridden", []), list)
+             and all(isinstance(x, str) for x in audit.get("overridden", [])), "감사 내역 오류")
+    _require(type(data.get("rows")) is int and data["rows"] >= 0 and isinstance(data.get("date_range"), list)
+             and all(isinstance(x, str) for x in data["date_range"]), "건수 또는 기간 오류")
+    _require((not g["passed"] and not models) if blocked else bool(models), "차단 사유와 모델 유무 불일치")
+
+
+def _validate_phase(report: dict[str, Any], blocked: bool) -> None:
+    data, phase = report["data"], report.get("phase")
     if "phase" not in report:
-        require(not {"holdout_accessed", "gate_scope", "final_claim_consumed", "verdict"}.intersection(report)
-                and data.get("scope") != "development", "단계 표시 누락")
-    else:
-        require(phase in ("development", "final"), "알 수 없는 평가 단계")
-        final = phase == "final"
-        require(report.get("gate_scope") == ("test" if final else "validation")
-                and report.get("final_claim_consumed") is final, "평가 단계와 판정 범위가 다름")
-        require(type(report.get("holdout_accessed")) is bool
-                and (report["holdout_accessed"] is final or (final and blocked)), "홀드아웃 접근 표시 오류")
-        require(report.get("operational_validation") is False, "운영 검증으로 표시된 개발용 보고서")
-        if not final:
-            require("test" not in report["validation"] and not any(k.startswith("holdout_") for k in data)
-                    and not any(k.startswith("approved_development_") for k in report),
-                    "개발 보고서에 최종 구간 정보가 있음")
-        require(isinstance(report["validation"].get("train"), dict)
-                and isinstance(report["validation"].get("validation"), dict), "분할별 검증 내역 누락")
-        if final:
-            require(("test" in report["validation"]) == report["holdout_accessed"], "최종 구간 확인 기록 불일치")
-    require(g["test_opened"] is (phase != "development" and not blocked), "채점 단계 불일치")
-    for group in _validation_groups(report):
-        require(isinstance(group, dict) and isinstance(group.get("violations", []), list)
-                and all(isinstance(x, dict) for x in group.get("violations", [])), "검증 상세 형식 오류")
+        _require(not {"holdout_accessed", "gate_scope", "final_claim_consumed", "verdict"}.intersection(report)
+                 and data.get("scope") != "development", "단계 표시 누락")
+        return
+    _require(phase in ("development", "final"), "알 수 없는 평가 단계")
+    final = phase == "final"
+    _require(report.get("gate_scope") == ("test" if final else "validation")
+             and report.get("final_claim_consumed") is final, "평가 단계와 판정 범위가 다름")
+    _require(type(report.get("holdout_accessed")) is bool
+             and (report["holdout_accessed"] is final or (final and blocked)), "홀드아웃 접근 표시 오류")
+    _require(report.get("operational_validation") is False, "운영 검증으로 표시된 개발용 보고서")
+    if not final:
+        _require("test" not in report["validation"] and not any(k.startswith("holdout_") for k in data)
+                 and not any(k.startswith("approved_development_") for k in report),
+                 "개발 보고서에 최종 구간 정보가 있음")
+    _require(isinstance(report["validation"].get("train"), dict)
+             and isinstance(report["validation"].get("validation"), dict), "분할별 검증 내역 누락")
+    if final:
+        _require(("test" in report["validation"]) == report["holdout_accessed"], "최종 구간 확인 기록 불일치")
+
+
+def _validate_models(models: dict[str, Any], phase: str | None) -> None:
     for name, score in models.items():
-        require(isinstance(score, dict) and isinstance(score.get("gate_reasons"), list), "모델 판정 사유 오류")
+        _require(isinstance(score, dict) and isinstance(score.get("gate_reasons"), list), "모델 판정 사유 오류")
         if phase == "development":
-            require(set(score) == {"validation", "gate_reasons"}, "개발 단계 모델에 허용되지 않은 필드")
+            _require(set(score) == {"validation", "gate_reasons"}, "개발 단계 모델에 허용되지 않은 필드")
         for split in (("validation",) if phase == "development" else ("validation", "test")):
             metrics = score.get(split)
-            require(isinstance(metrics, dict), f"{name} 모델의 {split} 지표 누락")
+            _require(isinstance(metrics, dict), f"{name} 모델의 {split} 지표 누락")
             for k in {"r2", "mape"} | ({"mae", "discrepancy", "median_discrepancy"} & metrics.keys()):
                 value = metrics.get(k)
-                require(type(value) in (int, float) and math.isfinite(value)
-                        and (value <= 1 if k == "r2" else value >= 0), f"{name} 모델의 {split} 지표 오류")
+                _require(type(value) in (int, float) and math.isfinite(value)
+                         and (value <= 1 if k == "r2" else value >= 0), f"{name} 모델의 {split} 지표 오류")
 
 
-def _validation_groups(report: dict[str, Any]):
+def _validate(report: dict[str, Any]) -> None:
+    """Reject contradictory phase metadata instead of guessing from an absent test score."""
+    _require(isinstance(report, dict) and all(isinstance(report.get(k), dict) for k in REQUIRED_KEYS),
+             "필수 보고서 항목이 없거나 형식이 다름")
+    phase = report.get("phase")
+    blocked = report["gate"].get("reasons") == ["LEAKAGE_SUSPECTED"]
+    _validate_gate(report, blocked)
+    _validate_phase(report, blocked)
+    _require(report["gate"]["test_opened"] is (phase != "development" and not blocked), "채점 단계 불일치")
+    for group in _validation_groups(report):
+        _require(isinstance(group, dict) and isinstance(group.get("violations", []), list)
+                 and all(isinstance(x, dict) for x in group.get("violations", [])), "검증 상세 형식 오류")
+    _validate_models(report["models"], phase)
+
+
+def _validation_groups(report: dict[str, Any]) -> Iterator[dict[str, Any]]:
     validation = report["validation"]
     yield validation
     if "phase" in report:
