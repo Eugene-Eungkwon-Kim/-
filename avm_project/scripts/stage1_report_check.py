@@ -10,6 +10,7 @@ PC 세션이 올린 보고서는 사람이 읽고 해석해야 하는데, 합격
 """
 
 import argparse
+import hashlib
 import json
 import math
 import sys
@@ -22,6 +23,7 @@ from real_data_eval import MAPE_TARGET, R2_TARGET, gate
 
 EXIT_OK, EXIT_NOT_PASS, EXIT_INPUT = 0, 3, 75
 SUSPICIOUS_R2 = 0.98
+TIMESTAMP_WARN_RATE = 0.025
 MAX_COMMIT_BYTES = 1_000_000
 REQUIRED_KEYS = ("data", "validation", "leakage", "models", "gate")
 
@@ -42,6 +44,15 @@ class RunSummary:
 
     phase: str = "legacy"
     holdout_accessed: bool | None = None
+    as_of: str | None = None
+    timestamp_filter: dict = field(default_factory=dict)
+    attempt: int | None = None
+    approved_attempt: int | None = None
+    approved_sha: str | None = None
+    file_digests: tuple[str, ...] = ()
+    snapshot: str | None = None
+    boundaries: dict = field(default_factory=dict)
+    configuration: dict = field(default_factory=dict)
 
     @property
     def split(self) -> str:
@@ -198,7 +209,24 @@ def warnings_for(report: dict[str, Any], path: Path) -> list[str]:
         found.append("최종 시도가 저널 밖 장부(--ledger)에 기록되지 않음 — 저널 파일 삭제로 최종을 다시 실행할 수 있었던 연구")
     if report["leakage"].get("overridden"):
         found.append(f"임계값 재지정 {report['leakage']['overridden']} 결과는 PROVISIONAL, 운영 근거 불가")
+    rate = _timestamp_rate(report.get("timestamp_filter"))
+    if rate is not None and rate >= TIMESTAMP_WARN_RATE:
+        found.append(f"시점 불량·기준일 이후 행 {rate:.1%} 를 시점만 보고 제외함(평가기 상한 5%) — 원천 데이터의 시점 품질 확인")
     return found
+
+
+def _timestamp_rate(info: Any) -> float | None:
+    """사전 점검이 기록한 시점 제외 비율. 이전 형식 보고서나 형식이 다르면 None."""
+    if not isinstance(info, dict) or type(info.get("invalid_rows")) is not int or type(info.get("rows")) is not int:
+        return None
+    return info["invalid_rows"] / info["rows"] if info["rows"] else None
+
+
+def _digests(raw: bytes) -> tuple[str, ...]:
+    """원본, LF, CRLF 줄바꿈 변형의 SHA-256. Windows 와 git 의 줄바꿈 변환으로 해시가 어긋나는 거짓 경보를 막는다."""
+    unix = raw.replace(b"\r\n", b"\n")
+    variants = (raw, unix, unix.replace(b"\n", b"\r\n"))
+    return tuple(dict.fromkeys(hashlib.sha256(item).hexdigest() for item in variants))
 
 
 def labeled_violations(report: dict[str, Any]) -> list[dict]:
@@ -218,6 +246,7 @@ def violation_line(item: dict) -> str:
 
 def summarize(path: Path) -> RunSummary:
     report = load_report(path)
+    approved = report.get("approved_development_attempt")
     return RunSummary(
         name=path.name, verdict=classify(report), rows=report["data"]["rows"],
         date_range=report["data"]["date_range"], models=report["models"],
@@ -225,7 +254,35 @@ def summarize(path: Path) -> RunSummary:
         thresholds=report["leakage"].get("thresholds", {}),
         violations=labeled_violations(report),
         problems=consistency_problems(report), warnings=warnings_for(report, path),
-        phase=report.get("phase", "legacy"), holdout_accessed=report.get("holdout_accessed"))
+        phase=report.get("phase", "legacy"), holdout_accessed=report.get("holdout_accessed"),
+        as_of=report.get("as_of"), timestamp_filter=report.get("timestamp_filter") or {},
+        attempt=report.get("attempt"), approved_attempt=approved if type(approved) is int else None,
+        approved_sha=report.get("approved_development_report_sha256"),
+        file_digests=_digests(path.read_bytes()), snapshot=report.get("snapshot_sha256"),
+        boundaries=report.get("boundaries") or {}, configuration=report.get("configuration") or {})
+
+
+def _approval_mismatches(final: RunSummary, dev: RunSummary) -> list[str]:
+    found = []
+    if final.approved_sha not in dev.file_digests:
+        found.append(f"{dev.name} 의 해시가 최종이 승인한 개발 보고서 해시와 다름 — 파일이 바뀌었거나 다른 실행의 보고서")
+    frozen = (("기준일(as_of)", final.as_of, dev.as_of), ("분할 경계", final.boundaries, dev.boundaries),
+              ("설정", final.configuration, dev.configuration), ("스냅샷", final.snapshot, dev.snapshot))
+    found += [f"최종과 {dev.name} 의 {label} 이 다름" for label, a, b in frozen if a != b]
+    found += [f"모델 {name} 의 검증 지표가 승인된 {dev.name} 와 다름"
+              for name, score in final.models.items() if score["validation"] != dev.models.get(name, {}).get("validation")]
+    return found
+
+
+def cross_check(runs: Sequence[RunSummary]) -> None:
+    """최종이 승인한 개발 보고서가 함께 제출됐으면 해시와 동결 항목을 대조해 결과를 최종 실행에 덧붙인다."""
+    developments = {run.attempt: run for run in runs if run.phase == "development" and run.attempt is not None}
+    for final in (run for run in runs if run.phase == "final"):
+        dev = developments.get(final.approved_attempt)
+        if dev is None:
+            final.warnings.append(f"승인된 개발 시도 {final.approved_attempt} 의 보고서가 함께 제출되지 않아 해시를 대조하지 못함")
+        else:
+            final.problems += _approval_mismatches(final, dev)
 
 
 def pick_representative(runs: Sequence[RunSummary]) -> RunSummary:
@@ -271,6 +328,14 @@ def render_models(run: RunSummary) -> list[str]:
     return lines
 
 
+def timestamp_line(run: RunSummary) -> str | None:
+    rate = _timestamp_rate(run.timestamp_filter)
+    if rate is None:
+        return None
+    info = run.timestamp_filter
+    return f"- 기준일(as_of) {run.as_of}, 시점 불량·기준일 이후로 제외한 행 {info['invalid_rows']:,}/{info['rows']:,} ({rate:.2%})"
+
+
 def render_representative(run: RunSummary) -> list[str]:
     phase = {"development": "개발", "final": "최종", "legacy": "이전 형식"}[run.phase]
     split = "검증" if run.phase == "development" else "테스트"
@@ -284,6 +349,8 @@ def render_representative(run: RunSummary) -> list[str]:
     if run.models:
         lines += [f"- {split} 기준 R² > {R2_TARGET}, MAPE < {MAPE_TARGET:.1%}",
                   f"- 기준 충족 모델 {run.passed_models}/{len(run.models)}, 최고 {split} R² 모델 {run.best_model}"]
+    note = timestamp_line(run)
+    lines += [note] if note else []
     lines += [violation_line(item) for item in run.violations]
     for flag in run.flags:
         lines.append(f"- 감사 플래그 {flag.get('check')}: " + ", ".join(
@@ -317,6 +384,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if sum(run.phase == "final" for run in runs) > 1:
         print("한 이력에서 최종 보고서는 하나만 점검할 수 있습니다.", file=sys.stderr)
         return EXIT_INPUT
+    cross_check(runs)
     representative = pick_representative(runs)
     text = render(runs, representative)
     print(text)
