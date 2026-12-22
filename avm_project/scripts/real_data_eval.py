@@ -38,6 +38,7 @@ from prediction_metrics import relative_errors_pct
 from real_data_contract import (TableSpec, development_rules, enforce, load_manifest, numeric_series, read_mapped_frame,
                                 validate_transactions)
 from holdout_state import Study, file_digest, study_lock
+from study_ledger import dataset_id, record, reconcile
 from temporal_split import temporal_split
 
 R2_TARGET = 0.84
@@ -370,6 +371,28 @@ def _study_identity(spec: TableSpec, table: str, req: Request, digest: str) -> d
             "split_policy": "chronological_raw_70_15_15_strict_dates_v1"}
 
 
+def _checked_ledger(ledger: Path | None, root: Path, study_dir: Path) -> Path | None:
+    if ledger is None:
+        return None
+    resolved = Path(ledger).resolve()
+    if resolved.is_relative_to(root) or resolved.is_relative_to(study_dir):
+        raise DataValidationError("Ledger must be outside the source data root and the study journal")
+    return resolved
+
+
+def _claim(study: Study, final: bool, approved_attempt: int | None, config: dict,
+           ledger: Path | None, dataset: str) -> int:
+    if final:
+        study.claim_final(approved_attempt, config)
+        number, event = approved_attempt, "final_claim"
+    else:
+        number, event = study.claim_development(config), "development_claim"
+    if ledger:
+        evidence = file_digest(study.directory / f"attempt-{number}.report.json") if final else None
+        record(ledger, dataset, event, number, config, evidence)
+    return number
+
+
 def _evaluate_claimed(study: Study, label: str, prep: Prepared, req: Request,
                       approved: dict | None) -> dict[str, Any]:
     """The claim is already consumed; leave a diagnostic marker if evaluation aborts."""
@@ -383,18 +406,19 @@ def _evaluate_claimed(study: Study, label: str, prep: Prepared, req: Request,
 
 
 def _run_study(study_dir: Path, identity: dict, req: Request, frame: pd.DataFrame, digest: str, *,
-               final: bool, approved_attempt: int | None) -> dict[str, Any]:
+               final: bool, approved_attempt: int | None, ledger: Path | None, dataset: str) -> dict[str, Any]:
     config = {"features": list(req.features), "audit_thresholds": req.limits}
     with study_lock(study_dir):
+        if ledger:
+            reconcile(ledger, dataset, study_dir)
         study = Study(study_dir, identity, final=True) if final else None
         approved = study.approved_development(approved_attempt, config) if final else None
         prep = _prepare(frame, req, approved)
         study = study or Study(study_dir, identity, final=False)
-        number = approved_attempt if final else study.claim_development(config)
-        if final:
-            study.claim_final(number, config)
+        number = _claim(study, final, approved_attempt, config, ledger, dataset)
         report = _evaluate_claimed(study, "final" if final else f"attempt-{number}", prep, req, approved)
-        report.update(configuration=config, snapshot_sha256=digest, attempt=number)
+        report.update(configuration=config, snapshot_sha256=digest, attempt=number,
+                      ledger_recorded=ledger is not None)
         if not final:
             study.record_development(number, report)
             return report
@@ -408,9 +432,11 @@ def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[st
         manifest: Path, table: str, features: Sequence[str],
         audit_thresholds: dict[str, float] | None = None,
         phase: str = "development", study_dir: Path | None = None,
-        approved_attempt: int | None = None) -> dict[str, Any]:
+        approved_attempt: int | None = None, ledger: Path | None = None) -> dict[str, Any]:
     if phase not in ("development", "final"):
         raise DataValidationError("Unknown evaluation phase")
+    if ledger is not None and study_dir is None:
+        raise DataValidationError("Ledger requires a study journal")
     if phase == "final" and (study_dir is None or approved_attempt is None):
         raise DataValidationError("Final requires study directory and approved development attempt")
     if phase == "development" and approved_attempt is not None:
@@ -422,10 +448,12 @@ def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[st
     study_dir = Path(study_dir).resolve()
     if study_dir.is_relative_to(root):
         raise DataValidationError("Study evidence must be outside the source data root")
+    ledger = _checked_ledger(ledger, root, study_dir)
     req = _request(target, time_col, key_cols, features, audit_thresholds)
     frame, digest = _read_frozen(spec)
+    dataset = dataset_id(digest, spec.table, table)
     return _run_study(study_dir, _study_identity(spec, table, req, digest), req, frame, digest,
-                      final=phase == "final", approved_attempt=approved_attempt)
+                      final=phase == "final", approved_attempt=approved_attempt, ledger=ledger, dataset=dataset)
 
 
 def parse_threshold_args(items: Sequence[str]) -> dict[str, float]:
@@ -456,18 +484,20 @@ def main() -> int:
     parser.add_argument("--study-dir", type=Path, required=True,
                         help="One custodian-controlled journal directory per immutable snapshot, outside data root")
     parser.add_argument("--approved-attempt", type=int, help="Explicitly approved development attempt (final only)")
+    parser.add_argument("--ledger", type=Path,
+                        help="Optional claim ledger kept outside the journal and data root; use it from the first run")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     try:
         out = args.out.resolve()
         if (out.exists() or out.is_relative_to(args.study_dir.resolve())
                 or out.is_relative_to(Path(args.data_root).resolve())
-                or out == args.manifest.resolve()):
+                or out == args.manifest.resolve() or (args.ledger and out == args.ledger.resolve())):
             raise DataValidationError("Output must be a new file outside source root, manifest and journal")
         report = run(args.data_root, args.target, args.time_col, args.key_cols,
                      manifest=args.manifest, table=args.table, features=args.features,
                      audit_thresholds=parse_threshold_args(args.audit_threshold), phase=args.phase,
-                     study_dir=args.study_dir, approved_attempt=args.approved_attempt)
+                     study_dir=args.study_dir, approved_attempt=args.approved_attempt, ledger=args.ledger)
     except DataValidationError as exc:
         print(str(exc))
         return 75

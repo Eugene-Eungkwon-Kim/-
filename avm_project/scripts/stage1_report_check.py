@@ -194,9 +194,26 @@ def warnings_for(report: dict[str, Any], path: Path) -> list[str]:
         found.append(f"{split} R² {SUSPICIOUS_R2} 이상 {suspicious} 누수 의심으로 피처 재점검")
     if report.get("operational_validation") is not False:
         found.append("operational_validation 이 false 가 아님")
+    if report.get("phase") == "final" and report.get("ledger_recorded") is not True:
+        found.append("최종 시도가 저널 밖 장부(--ledger)에 기록되지 않음 — 저널 파일 삭제로 최종을 다시 실행할 수 있었던 연구")
     if report["leakage"].get("overridden"):
         found.append(f"임계값 재지정 {report['leakage']['overridden']} 결과는 PROVISIONAL, 운영 근거 불가")
     return found
+
+
+def labeled_violations(report: dict[str, Any]) -> list[dict]:
+    """구간별(train/validation/test) 위반에는 구간 이름을 붙여, 같은 규칙이 여러 줄 나와도 구분되게 한다."""
+    validation = report["validation"]
+    items = list(validation.get("violations", []))
+    if "phase" in report:
+        items += [{**item, "split": name} for name in ("train", "validation", "test")
+                  for item in validation.get(name, {}).get("violations", [])]
+    return items
+
+
+def violation_line(item: dict) -> str:
+    where = f" [{item['split']}]" if item.get("split") else ""
+    return f"- 검증 규칙 {item.get('rule')}({item.get('column')}){where}: {item.get('count')}건"
 
 
 def summarize(path: Path) -> RunSummary:
@@ -206,7 +223,7 @@ def summarize(path: Path) -> RunSummary:
         date_range=report["data"]["date_range"], models=report["models"],
         flags=report["leakage"].get("flags", []), overridden=report["leakage"].get("overridden", []),
         thresholds=report["leakage"].get("thresholds", {}),
-        violations=[item for part in _validation_groups(report) for item in part.get("violations", [])],
+        violations=labeled_violations(report),
         problems=consistency_problems(report), warnings=warnings_for(report, path),
         phase=report.get("phase", "legacy"), holdout_accessed=report.get("holdout_accessed"))
 
@@ -267,8 +284,7 @@ def render_representative(run: RunSummary) -> list[str]:
     if run.models:
         lines += [f"- {split} 기준 R² > {R2_TARGET}, MAPE < {MAPE_TARGET:.1%}",
                   f"- 기준 충족 모델 {run.passed_models}/{len(run.models)}, 최고 {split} R² 모델 {run.best_model}"]
-    for item in run.violations:
-        lines.append(f"- 검증 규칙 {item.get('rule')}({item.get('column')}): {item.get('count')}건")
+    lines += [violation_line(item) for item in run.violations]
     for flag in run.flags:
         lines.append(f"- 감사 플래그 {flag.get('check')}: " + ", ".join(
             f"{key}={value}" for key, value in flag.items() if key != "check"))

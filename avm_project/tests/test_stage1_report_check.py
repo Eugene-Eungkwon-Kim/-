@@ -207,3 +207,39 @@ class TestAgainstRealEvaluator:
         report["validation"].pop("invalid_positions", None)
         run = check.summarize(_write(tmp_path, json.loads(json.dumps(report, default=float))))
         assert "## 실행 이력" in check.render([run], run)
+
+
+class TestViolationLabels:
+    def _phase_report(self) -> dict:
+        group = lambda count: {"rows": 100, "violations": [{"rule": "positive_price", "column": "price", "count": count}]}
+        return {"phase": "final", "validation": {"train": group(11), "validation": group(3), "test": group(2)}}
+
+    def test_each_phase_split_is_labeled(self):
+        items = check.labeled_violations(self._phase_report())
+        assert [(item["split"], item["count"]) for item in items] == [("train", 11), ("validation", 3), ("test", 2)]
+
+    def test_legacy_report_keeps_unlabeled_violations(self):
+        legacy = {"validation": {"violations": [{"rule": "price_positive", "column": "price", "count": 3}]}}
+        items = check.labeled_violations(legacy)
+        assert items == legacy["validation"]["violations"] and "split" not in items[0]
+
+    def test_line_shows_the_split_only_when_present(self):
+        assert "[test]" in check.violation_line({"rule": "r", "column": "c", "count": 2, "split": "test"})
+        assert "[" not in check.violation_line({"rule": "r", "column": "c", "count": 2})
+
+
+class TestLedgerWarning:
+    def _warnings(self, tmp_path, phase: str, **extra) -> list[str]:
+        from test_stage1_phase_bridge import report as phase_report, save
+        return check.summarize(save(tmp_path, {**phase_report(phase), **extra})).warnings
+
+    def test_final_without_a_ledger_is_warned(self, tmp_path):
+        assert any("--ledger" in item for item in self._warnings(tmp_path, "final"))
+        assert any("--ledger" in item for item in self._warnings(tmp_path, "final", ledger_recorded=False))
+
+    def test_final_with_a_ledger_is_not_warned(self, tmp_path):
+        assert not any("--ledger" in item for item in self._warnings(tmp_path, "final", ledger_recorded=True))
+
+    def test_development_report_is_not_warned(self, tmp_path):
+        assert not any("--ledger" in item for item in self._warnings(tmp_path, "development"))
+

@@ -117,9 +117,11 @@ python avm_project\scripts\real_data_eval.py `
   --manifest <드라이브>:\loan4u_avm_data\manifest.json `
   --table trades --target price --time-col trade_date `
   --key-cols complex_id --features area floor build_year --phase development `
-  --study-dir <작업폴더>\stage1-study --out <작업폴더>\eval_run1.json
+  --study-dir <작업폴더>\stage1-study --ledger <검토자 지정 위치>\stage1-ledger.jsonl `
+  --out <작업폴더>\eval_run1.json
 ```
 
+`--ledger`는 선택이지만 **첫 개발 실행부터** 모든 개발·최종 실행에 같은 경로로 붙인다(아래 5-2의 저널 한계 참고).
 `--target/--time-col/--key-cols/--features`는 Manifest의 **매핑된 이름**(오른쪽 값)을 쓴다.
 `--features`에는 타깃·시점·키를 넣을 수 없고, 2개 이상이어야 한다.
 
@@ -140,11 +142,30 @@ python avm_project\scripts\real_data_eval.py `
   --table trades --target price --time-col trade_date `
   --key-cols complex_id --features area floor build_year `
   --phase final --approved-attempt 1 `
-  --study-dir <작업폴더>\stage1-study --out <작업폴더>\eval_final.json
+  --study-dir <작업폴더>\stage1-study --ledger <검토자 지정 위치>\stage1-ledger.jsonl `
+  --out <작업폴더>\eval_final.json
 ```
 
 재지정 임계값이 있으면 승인된 값 그대로 전달한다. `final.claim.json`은 최종 검사·채점 이전에 독점적으로 생성되며 오류·실패·중단 시에도 삭제하지 않는다. 출력 실패는 저널의 `final.report.json`에서 복구한다. stale lock/손상은 검토자에게 보고하고 우회하지 않는다.
 이 저널은 같은 디렉터리의 정상 CLI/API 호출을 제어하지만 임의로 새 경로를 사용하거나 원본을 직접 읽는 사람까지 막는 보안 경계는 아니다. 운영자는 저널과 데이터 접근권한을 분리하고, 이미 테스트 결과가 노출된 데이터는 새 홀드아웃으로 간주하지 않는다. DB는 WAL 없는 고정 스냅샷을 사용한다.
+
+**저널이 막는 범위 (2026-12-21 합성 데이터로 직접 확인)**
+- 막는 것: 이미 소진된 최종의 재실행, 4번째 개발 실행, 중간 시도 파일이 빠진 저널, 같은 연구에서 원본 파일이 바뀐 경우
+  (`Final holdout already consumed`, `Development attempt limit reached`, `Noncontinuous attempt journal`, `Study identity changed`).
+- 저널만으로는 막지 못하는 것: `final.claim.json`과 `final.report.json`을 **둘 다** 지우면 최종이 다시 실행되고, 저널 폴더를
+  통째로 지우면 새 연구가 시작된다. 저널은 자기 삭제를 알 수 없기 때문이다.
+- **`--ledger`로 막는 것** (2026-12-21 추가): 같은 스냅샷에 대한 개발·최종 청구를 저널 밖 파일에 한 줄씩 따로 남기고,
+  다음 실행 전에 장부가 기억하는 청구가 저널에 그대로 있는지 대조한다. 위의 두 삭제는 `Journal lost final_claim ...`,
+  `journal is missing`, `Journal lost development_claim N ...`으로 거부되고 청구는 새로 만들어지지 않는다.
+  - 장부 경로는 **검토자가 지정**하며 데이터 루트와 저널 폴더 밖이어야 한다(안이면 거부). 저널과 **다른 위치·다른 권한**에 둔다.
+  - **첫 실행부터 계속** 같은 경로를 쓴다. 장부 없이 한 청구는 장부가 모른다. 새 연구는 새 장부 파일로 시작한다.
+  - 장부와 저널을 **둘 다** 지우면 여전히 재시작된다 — 보안 경계가 아니라 두 파일을 따로 관리하게 하는 장치다.
+  - 최종 보고서에 `ledger_recorded`가 기록되며, 점검 도구는 최종인데 장부 기록이 없으면 경고한다.
+- 장부를 쓰지 않았다면 절차로 보완한다 — 저널 폴더를 데이터 루트 밖의 접근 통제 위치에 두고, 최종이 끝나면 두 파일의 해시를 검토자가 따로 기록한다.
+
+```powershell
+Get-FileHash <작업폴더>\stage1-study\final.claim.json, <작업폴더>\stage1-study\final.report.json -Algorithm SHA256
+```
 
 ## 6. 종료 코드와 해석
 
@@ -187,4 +208,40 @@ python avm_project\scripts\stage1_report_check.py docs\stage1\eval_run1.json doc
 점검기 종료 코드는 평가 실행기의 종료 코드와 목적이 다르다. 0은 최종 또는 구버전 보고서의
 CLEAN 합격과 판정 일치, 3은 개발 전용 또는 잠정·미달·차단·불일치, 75는 입출력·형식 오류다.
 코드 0은 승인 기록의 진위나 운영 적합성을 보증하지 않는다. 지표 외에 운영 승인 및 원천 증빙을 확인한다.
+
+### 7-2. 결과가 저장소에 도착하지 않을 때
+
+푸시가 됐는지 확인하려면 PC에서 아래 네 줄의 출력을 **글자로 옮겨** 알려 준다(붙여넣기가 첨부되지 않을 수 있다).
+
+```powershell
+git branch --show-current
+git remote -v
+git status -sb
+git log --oneline -3
+```
+
+- `git remote -v` 주소가 `github.com/Eugene-Eungkwon-Kim/-` 인지, 현재 브랜치가 `claude/stage1-realdata-<날짜>` 인지 확인한다.
+  다른 이름(`main`, `codex/...`)이면 그 브랜치로 올라간 것이다.
+- 푸시를 다시 실행하고 **마지막 줄**을 읽는다.
+
+```powershell
+git push -u origin HEAD
+```
+
+| 마지막 줄 | 뜻 | 조치 |
+|---|---|---|
+| `* [new branch] ... -> ...` 또는 `set up to track` | 성공 | 저장소 브랜치 목록에 보이는지 확인 |
+| `Everything up-to-date` | 이미 올라감 | 다른 이름으로 올라갔을 수 있으니 브랜치 목록 확인 |
+| `Authentication failed`, `Permission denied`, 403 | 로그인 또는 쓰기 권한 | 다시 로그인, 토큰에 저장소 쓰기 권한이 있는지 확인 |
+| `! [rejected] ... (fetch first)`, `non-fast-forward` | 같은 이름 브랜치가 이미 있음 | 강제 푸시하지 말고 **새 이름**(날짜와 시각을 넣어)으로 푸시 — 이미 쓴 브랜치 이름은 재사용하지 않는다 |
+| `Could not resolve host` | 네트워크 | 연결 확인 후 재시도 |
+| `Repository not found` | 주소가 다른 저장소 | `git remote -v` 확인 |
+
+푸시가 끝내 안 되면 GitHub 웹에서 올린다: 저장소 페이지 → **Add file → Upload files** →
+"Create a new branch for this commit"에 `claude/stage1-realdata-<날짜>`.
+
+- 올릴 파일: `docs/stage1/STAGE1_REPORT.md`, `eval_run*.json`, `eval_final.json`(승인된 최종이 있을 때), 상대 경로로 정리한 `manifest.json`.
+- 올리면 안 되는 것: 데이터 원본, `--study-dir` 저널 폴더, `validation.invalid_positions`(행 번호)가 남은 JSON, 토큰과 `.env`.
+
+그것도 어려우면 `STAGE1_REPORT.md`의 "판정"과 모델 지표 표만 채팅에 글자로 옮긴다. 원본 행이나 주소, 키는 넣지 않는다.
 
