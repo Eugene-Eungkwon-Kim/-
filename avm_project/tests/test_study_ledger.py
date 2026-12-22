@@ -101,6 +101,25 @@ class TestDeletionIsDetected:
             ev.run(**kw, phase="final", approved_attempt=3, ledger=ledger)
 
 
+class TestPreflightInteraction:
+    def test_input_error_before_a_claim_leaves_no_ledger_entry_and_no_journal(self, tmp_path):
+        kw, ledger = fixture(tmp_path), _ledger(tmp_path)
+        with pytest.raises(DataValidationError, match="Missing columns"):
+            ev.run(**(kw | {"features": ["a", "no_such_column"]}), ledger=ledger)
+
+        assert not ledger.exists()
+        assert not (kw["study_dir"] / "study.json").exists()
+        assert ev.run(**kw, ledger=ledger)["attempt"] == 1
+
+    def test_failed_development_input_does_not_use_up_an_attempt_on_the_ledger(self, tmp_path):
+        kw, ledger = fixture(tmp_path), _ledger(tmp_path)
+        ev.run(**kw, ledger=ledger)
+        with pytest.raises(DataValidationError):
+            ev.run(**(kw | {"features": ["a", "no_such_column"]}), ledger=ledger)
+
+        assert [(r["event"], r["number"]) for r in _lines(ledger)] == [("development_claim", 1)]
+
+
 class TestSafety:
     def test_other_snapshots_in_a_shared_ledger_do_not_interfere(self, tmp_path):
         ledger = _ledger(tmp_path)
