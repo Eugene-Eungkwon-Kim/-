@@ -173,7 +173,7 @@ Get-FileHash <작업폴더>\stage1-study\final.claim.json, <작업폴더>\stage1
 |---|---|---|
 | 0 | 현재 단계의 7개 모델 모두 합격선(R² > 0.84, MAPE < 10.5%) 통과 | 개발 합격과 최종 합격 구분 |
 | 3 | 합격선 미달 또는 누수 의심 | `gate.reasons` 확인 |
-| 75 | 입력/검증(분할별 무효 행 5% 초과 등)/저널·승인 오류 | 원인 검토; 최종 청구 후 재실행 금지 |
+| 75 | 입력/검증(분할별 무효 행 5% 초과 등)/저널·승인 오류 | 원인 검토; 사전 점검 오류(컬럼명, 날짜 무효 5% 초과, 개발 구간 피처 결측)는 시도를 소진하지 않음; 청구 후 중단은 `*.abort.json`으로 확인하고 최종 청구 후 재실행 금지 |
 
 - `gate.reasons == ["LEAKAGE_SUSPECTED"]`이고 `test_opened: false`면 테스트 **채점** 없이 멈춘 것이다. 최종 구간을 검증·감사했는지는 `holdout_accessed`로 구분한다. `leakage.flags`의 `check`가 원인이다(`correlation`, `dependence`,
   `split_gap`, `group_overlap`). 신호가 강한 단일 피처는 `dependence`에 걸릴 수 있으니
