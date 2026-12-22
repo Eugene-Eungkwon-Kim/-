@@ -7,7 +7,10 @@ Date: 2026-06-09
 """
 
 import sys
-sys.path.insert(0, '/home/user/-')
+from pathlib import Path
+
+# 작업 디렉토리·드라이브 문자와 무관하게 저장소 루트를 sys.path 에 넣는다.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from avm_project.scripts.data_preprocessing import DataPreprocessor
 import logging

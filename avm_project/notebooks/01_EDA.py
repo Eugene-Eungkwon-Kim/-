@@ -9,7 +9,11 @@ Date: 2026-06-09
 import pandas as pd
 import numpy as np
 import sys
-sys.path.insert(0, '/home/user/-')
+from pathlib import Path
+
+# 작업 디렉토리·드라이브 문자와 무관하게 저장소 루트를 sys.path 에 넣는다.
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT))
 
 from avm_project.scripts.data_preprocessing import DataPreprocessor
 

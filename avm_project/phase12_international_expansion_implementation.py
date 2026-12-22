@@ -41,8 +41,9 @@ logger = logging.getLogger(__name__)
 class Phase12GlobalExpansion:
     """Phase 12 Global Market Entry Implementation"""
 
-    def __init__(self, project_root: str = "/home/user/-/avm_project"):
-        self.project_root = Path(project_root)
+    def __init__(self, project_root: str | None = None):
+        # 드라이브 문자가 환경마다 다르므로 기본값은 파일 위치에서 유도한다.
+        self.project_root = Path(project_root) if project_root else Path(__file__).resolve().parent
         self.config_dir = self.project_root / "config" / "phase12"
         self.config_dir.mkdir(parents=True, exist_ok=True)
         self.timestamp = datetime.now().strftime("%Y-%m-%d")
