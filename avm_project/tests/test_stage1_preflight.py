@@ -103,3 +103,13 @@ def test_unexpected_error_marker_keeps_only_the_type(tmp_path, fast, monkeypatch
         ev.run(**args)
     marker = json.loads((args["study_dir"] / "attempt-1.abort.json").read_text(encoding="utf-8"))
     assert marker == {"error_type": "RuntimeError", "message": ""}
+
+
+def test_preflight_failure_writes_nothing_to_the_ledger(tmp_path, fast):
+    args = make_fixture(tmp_path)
+    ledger = tmp_path / "ledger" / "claims.jsonl"
+    with pytest.raises(DataValidationError, match="Missing columns"):
+        ev.run(**{**args, "features": ["a", "typo"]}, ledger=ledger)
+    assert not ledger.exists()
+    assert ev.run(**args, ledger=ledger)["ledger_recorded"] is True
+    assert len(ledger.read_text(encoding="utf-8").splitlines()) == 1

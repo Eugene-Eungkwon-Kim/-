@@ -346,16 +346,6 @@ def _implementation_identity(source_format: str) -> dict:
             "packages": {name: version(name) for name in packages}}
 
 
-def _checked_ledger(ledger: Path | None, root: Path, study_dir: Path) -> Path | None:
-    if ledger is None:
-        return None
-    resolved = Path(ledger).resolve()
-    if resolved.is_relative_to(root) or resolved.is_relative_to(study_dir):
-        raise DataValidationError("Ledger must be outside the source data root and the study journal")
-    return resolved
-
-
-
 def _select_spec(data_root: str | Path, manifest: Path, table: str) -> tuple[Path, TableSpec]:
     root = resolve_data_root(str(data_root)).root.resolve()
     specs = [spec for spec in load_manifest(manifest) if spec.name == table]
@@ -381,6 +371,28 @@ def _study_identity(spec: TableSpec, table: str, req: Request, digest: str) -> d
             "split_policy": "chronological_raw_70_15_15_strict_dates_v1"}
 
 
+def _checked_ledger(ledger: Path | None, root: Path, study_dir: Path) -> Path | None:
+    if ledger is None:
+        return None
+    resolved = Path(ledger).resolve()
+    if resolved.is_relative_to(root) or resolved.is_relative_to(study_dir):
+        raise DataValidationError("Ledger must be outside the source data root and the study journal")
+    return resolved
+
+
+def _claim(study: Study, final: bool, approved_attempt: int | None, config: dict,
+           ledger: Path | None, dataset: str) -> int:
+    if final:
+        study.claim_final(approved_attempt, config)
+        number, event = approved_attempt, "final_claim"
+    else:
+        number, event = study.claim_development(config), "development_claim"
+    if ledger:
+        evidence = file_digest(study.directory / f"attempt-{number}.report.json") if final else None
+        record(ledger, dataset, event, number, config, evidence)
+    return number
+
+
 def _evaluate_claimed(study: Study, label: str, prep: Prepared, req: Request,
                       approved: dict | None) -> dict[str, Any]:
     """The claim is already consumed; leave a diagnostic marker if evaluation aborts."""
@@ -394,8 +406,7 @@ def _evaluate_claimed(study: Study, label: str, prep: Prepared, req: Request,
 
 
 def _run_study(study_dir: Path, identity: dict, req: Request, frame: pd.DataFrame, digest: str, *,
-               final: bool, approved_attempt: int | None, ledger: Path | None = None,
-               dataset: str = "") -> dict[str, Any]:
+               final: bool, approved_attempt: int | None, ledger: Path | None, dataset: str) -> dict[str, Any]:
     config = {"features": list(req.features), "audit_thresholds": req.limits}
     with study_lock(study_dir):
         if ledger:
@@ -404,12 +415,7 @@ def _run_study(study_dir: Path, identity: dict, req: Request, frame: pd.DataFram
         approved = study.approved_development(approved_attempt, config) if final else None
         prep = _prepare(frame, req, approved)
         study = study or Study(study_dir, identity, final=False)
-        number = approved_attempt if final else study.claim_development(config)
-        if final:
-            study.claim_final(number, config)
-        if ledger:
-            evidence = file_digest(study_dir / f"attempt-{number}.report.json") if final else None
-            record(ledger, dataset, "final_claim" if final else "development_claim", number, config, evidence)
+        number = _claim(study, final, approved_attempt, config, ledger, dataset)
         report = _evaluate_claimed(study, "final" if final else f"attempt-{number}", prep, req, approved)
         report.update(configuration=config, snapshot_sha256=digest, attempt=number,
                       ledger_recorded=ledger is not None)
@@ -445,9 +451,9 @@ def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[st
     ledger = _checked_ledger(ledger, root, study_dir)
     req = _request(target, time_col, key_cols, features, audit_thresholds)
     frame, digest = _read_frozen(spec)
+    dataset = dataset_id(digest, spec.table, table)
     return _run_study(study_dir, _study_identity(spec, table, req, digest), req, frame, digest,
-                      final=phase == "final", approved_attempt=approved_attempt, ledger=ledger,
-                      dataset=dataset_id(digest, spec.table, table))
+                      final=phase == "final", approved_attempt=approved_attempt, ledger=ledger, dataset=dataset)
 
 
 def parse_threshold_args(items: Sequence[str]) -> dict[str, float]:
