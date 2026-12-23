@@ -178,6 +178,10 @@ class KoreaCollector:
         # 8. 면적별 단가 (평당가)
         df['price_per_pyeong'] = df['area_m2'] / 3.3  # 1평 = 3.3m²
 
+        # 학습·추론은 숫자 컬럼만 읽으므로 지역을 원-핫으로 남겨야 전국 모델이 지역을 안다.
+        for region in KOREA_REGIONS:
+            df[f'region_{region.lower()}'] = (df['region'] == region).astype(int)
+
         return df
 
     def generate_synthetic_prices(self, df: pd.DataFrame) -> pd.DataFrame:

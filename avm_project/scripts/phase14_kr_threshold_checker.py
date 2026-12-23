@@ -66,7 +66,7 @@ def check_thresholds(
                 'r2': r2,
                 'status': '✅ PASS',
             })
-        elif strict_mode and (mape > mape_target or r2 < r2_minimum):
+        elif strict_mode or not (mape_warning and r2_warning):
             results['failed'].append({
                 'model_id': model_id,
                 'mape': mape,
@@ -100,11 +100,10 @@ def check_thresholds(
         'avg_r2': sum(m['r2'] for m in metadata.values()) / len(metadata) if metadata else 0,
         'mape_target': mape_target,
         'r2_minimum': r2_minimum,
-        'deployment_approved': len(results['failed']) == 0,
+        'deployment_approved': bool(metadata) and not results['failed'],
     }
 
-    all_passed = len(results['failed']) == 0
-    return results, all_passed
+    return results, results['summary']['deployment_approved']
 
 
 def generate_threshold_report(results: Dict, output_path: Path) -> bool:
@@ -179,7 +178,7 @@ def main() -> None:
     models_dir = Path(args.models_dir)
     if not models_dir.exists():
         log.error(f"Models directory not found: {models_dir}")
-        return
+        exit(1)
 
     log.info("🎯 Checking model performance thresholds...")
     metadata = load_model_metadata(models_dir)
@@ -201,11 +200,11 @@ def main() -> None:
 
     # Exit with appropriate code
     if all_passed:
-        log.info("\n✅ All models passed threshold checks!")
+        log.info("\n✅ Deployment approved")
         exit(0)
     else:
-        log.warning("\n⚠️ Some models failed threshold checks")
-        exit(1 if args.strict_mode else 0)
+        log.warning("\n❌ Deployment blocked")
+        exit(1)
 
 
 if __name__ == '__main__':

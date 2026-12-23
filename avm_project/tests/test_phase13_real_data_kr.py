@@ -180,3 +180,13 @@ class TestKoreaCollector(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_region_is_available_as_numeric_one_hot():
+    from phase13_real_data_kr import KOREA_REGIONS, KoreaCollector
+
+    df = KoreaCollector().collect_enriched(n_records=500)
+    columns = [f"region_{region.lower()}" for region in KOREA_REGIONS]
+
+    assert (df[columns].sum(axis=1) == 1).all()
+    assert all(df.loc[df["region"] == region, f"region_{region.lower()}"].eq(1).all() for region in KOREA_REGIONS)
