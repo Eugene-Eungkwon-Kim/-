@@ -93,8 +93,7 @@ jobs:
           echo "🎯 Checking performance thresholds..."
           python scripts/phase14_kr_threshold_checker.py \
             --models-dir output/models/korea \
-            --mape-target 0.11 \
-            --strict-mode false 2>&1 | tee threshold_check.log
+            2>&1 | tee threshold_check.log
           echo "threshold_check_success=true" >> $GITHUB_OUTPUT
         continue-on-error: true
 

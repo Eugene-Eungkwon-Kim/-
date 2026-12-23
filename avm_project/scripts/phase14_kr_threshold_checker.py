@@ -3,18 +3,27 @@
 Phase 14.KR - Threshold Checker
 모델 성능 임계값 검증 및 배포 승인 결정
 
+합격선(MAPE < 10.5%, R² > 0.84)에 미달한 모델이 하나라도 있거나 모델이 없으면
+배포를 막는다.
+
 실행:
-    python scripts/phase14_kr_threshold_checker.py --models-dir output/models/korea --mape-target 0.11 --strict-mode false
+    python scripts/phase14_kr_threshold_checker.py --models-dir output/models/korea
+
+종료 코드: 0 승인, 3 차단.
 """
 
 import json
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional
 
 log = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
+
+MAPE_TARGET = 0.105
+R2_TARGET = 0.84
+EXIT_BLOCKED = 3
 
 
 def load_model_metadata(models_dir: Path) -> Dict[str, Dict]:
@@ -36,75 +45,45 @@ def load_model_metadata(models_dir: Path) -> Dict[str, Dict]:
     return metadata
 
 
+def _issues(mape: float, r2: float, mape_target: float, r2_target: float) -> List[str]:
+    """미달 사유. NaN 은 비교가 항상 False 라 미달로 잡힌다."""
+    issues = []
+    if not mape < mape_target:
+        issues.append(f"MAPE {mape*100:.2f}% >= target {mape_target*100:.1f}%")
+    if not r2 > r2_target:
+        issues.append(f"R² {r2:.4f} <= target {r2_target:.2f}")
+    return issues
+
+
 def check_thresholds(
     metadata: Dict[str, Dict],
-    mape_target: float = 0.11,
-    r2_minimum: float = 0.50,
-    strict_mode: bool = False
-) -> Tuple[Dict, bool]:
-    """임계값 검증"""
-    results = {
-        'timestamp': datetime.now().isoformat(),
-        'passed': [],
-        'warned': [],
-        'failed': [],
-        'summary': {},
-    }
-
+    mape_target: float = MAPE_TARGET,
+    r2_target: float = R2_TARGET,
+) -> Dict:
+    """모든 모델이 합격선을 넘어야 승인한다."""
+    passed: List[Dict] = []
+    failed: List[Dict] = []
     for model_id, metrics in metadata.items():
-        mape = metrics['mape']
-        r2 = metrics['r2']
-
-        passed = mape <= mape_target and r2 >= r2_minimum
-        mape_warning = mape <= (mape_target * 1.3)  # 30% threshold buffer
-        r2_warning = r2 >= (r2_minimum * 0.9)  # 10% threshold buffer
-
-        if passed:
-            results['passed'].append({
-                'model_id': model_id,
-                'mape': mape,
-                'r2': r2,
-                'status': '✅ PASS',
-            })
-        elif strict_mode and (mape > mape_target or r2 < r2_minimum):
-            results['failed'].append({
-                'model_id': model_id,
-                'mape': mape,
-                'r2': r2,
-                'status': '❌ FAIL',
-                'issues': [
-                    f"MAPE {mape*100:.2f}% > target {mape_target*100:.0f}%" if mape > mape_target else None,
-                    f"R² {r2:.4f} < minimum {r2_minimum:.2f}" if r2 < r2_minimum else None,
-                ]
-            })
+        item = {'model_id': model_id, 'mape': metrics['mape'], 'r2': metrics['r2']}
+        issues = _issues(item['mape'], item['r2'], mape_target, r2_target)
+        if issues:
+            failed.append({**item, 'status': '❌ FAIL', 'issues': issues})
         else:
-            results['warned'].append({
-                'model_id': model_id,
-                'mape': mape,
-                'r2': r2,
-                'status': '⚠️ REVIEW',
-                'notes': [
-                    f"MAPE {mape*100:.2f}% approaching target {mape_target*100:.0f}%" if mape_warning else None,
-                    f"R² {r2:.4f} above minimum {r2_minimum:.2f}" if r2_warning else None,
-                ]
-            })
+            passed.append({**item, 'status': '✅ PASS'})
 
-    # Calculate summary
-    results['summary'] = {
-        'total_models': len(metadata),
-        'passed': len(results['passed']),
-        'warned': len(results['warned']),
-        'failed': len(results['failed']),
-        'pass_rate': len(results['passed']) / len(metadata) if metadata else 0,
-        'avg_mape': sum(m['mape'] for m in metadata.values()) / len(metadata) if metadata else 0,
-        'avg_r2': sum(m['r2'] for m in metadata.values()) / len(metadata) if metadata else 0,
+    total = len(metadata)
+    summary = {
+        'total_models': total,
+        'passed': len(passed),
+        'failed': len(failed),
+        'pass_rate': len(passed) / total if total else 0,
+        'avg_mape': sum(m['mape'] for m in metadata.values()) / total if total else 0,
+        'avg_r2': sum(m['r2'] for m in metadata.values()) / total if total else 0,
         'mape_target': mape_target,
-        'r2_minimum': r2_minimum,
-        'deployment_approved': len(results['failed']) == 0,
+        'r2_target': r2_target,
+        'deployment_approved': total > 0 and not failed,
     }
-
-    all_passed = len(results['failed']) == 0
-    return results, all_passed
+    return {'timestamp': datetime.now().isoformat(), 'passed': passed, 'failed': failed, 'summary': summary}
 
 
 def generate_threshold_report(results: Dict, output_path: Path) -> bool:
@@ -117,6 +96,16 @@ def generate_threshold_report(results: Dict, output_path: Path) -> bool:
     return True
 
 
+def _print_models(title: str, items: List[Dict]) -> None:
+    if not items:
+        return
+    log.info(f"\n{title} ({len(items)} models):")
+    for item in items:
+        log.info(f"  {item['model_id']}: MAPE {item['mape']*100:.2f}%, R² {item['r2']:.4f}")
+        for issue in item.get('issues', []):
+            log.info(f"    - {issue}")
+
+
 def print_threshold_report(results: Dict) -> None:
     """콘솔 임계값 리포트 출력"""
     summary = results['summary']
@@ -125,39 +114,18 @@ def print_threshold_report(results: Dict) -> None:
     log.info("Threshold Check Report")
     log.info("=" * 70)
 
-    log.info(f"\n📊 Summary:")
+    log.info("\n📊 Summary:")
     log.info(f"  Total Models: {summary['total_models']}")
     log.info(f"  Passed: {summary['passed']} ✅")
-    log.info(f"  Warned: {summary['warned']} ⚠️")
     log.info(f"  Failed: {summary['failed']} ❌")
     log.info(f"  Pass Rate: {summary['pass_rate']*100:.1f}%")
 
-    log.info(f"\n📈 Performance Metrics:")
-    log.info(f"  Avg MAPE: {summary['avg_mape']*100:.2f}% (target: {summary['mape_target']*100:.0f}%)")
-    log.info(f"  Avg R²: {summary['avg_r2']:.4f} (minimum: {summary['r2_minimum']:.2f})")
+    log.info("\n📈 Performance Metrics:")
+    log.info(f"  Avg MAPE: {summary['avg_mape']*100:.2f}% (target: < {summary['mape_target']*100:.1f}%)")
+    log.info(f"  Avg R²: {summary['avg_r2']:.4f} (target: > {summary['r2_target']:.2f})")
 
-    if results['passed']:
-        log.info(f"\n✅ PASSED ({len(results['passed'])} models):")
-        for item in results['passed']:
-            log.info(f"  {item['model_id']}: MAPE {item['mape']*100:.2f}%, R² {item['r2']:.4f}")
-
-    if results['warned']:
-        log.info(f"\n⚠️ WARNED ({len(results['warned'])} models):")
-        for item in results['warned']:
-            log.info(f"  {item['model_id']}: MAPE {item['mape']*100:.2f}%, R² {item['r2']:.4f}")
-            if item.get('notes'):
-                for note in item['notes']:
-                    if note:
-                        log.info(f"    - {note}")
-
-    if results['failed']:
-        log.info(f"\n❌ FAILED ({len(results['failed'])} models):")
-        for item in results['failed']:
-            log.info(f"  {item['model_id']}: MAPE {item['mape']*100:.2f}%, R² {item['r2']:.4f}")
-            if item.get('issues'):
-                for issue in item['issues']:
-                    if issue:
-                        log.info(f"    - {issue}")
+    _print_models("✅ PASSED", results['passed'])
+    _print_models("❌ FAILED", results['failed'])
 
     deployment_status = '✅ APPROVED' if summary['deployment_approved'] else '❌ BLOCKED'
     log.info(f"\n🎯 Deployment Status: {deployment_status}")
@@ -165,48 +133,31 @@ def print_threshold_report(results: Dict) -> None:
     log.info("\n" + "=" * 70)
 
 
-def main() -> None:
+def main(argv: Optional[List[str]] = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description='Phase 14.KR Threshold Checker')
     parser.add_argument('--models-dir', required=True, help='Directory with trained models')
-    parser.add_argument('--mape-target', type=float, default=0.11, help='Target MAPE (default: 0.11)')
-    parser.add_argument('--r2-minimum', type=float, default=0.50, help='Minimum R² (default: 0.50)')
-    parser.add_argument('--strict-mode', type=lambda x: x.lower() == 'true', default=False, help='Strict mode (fail if below threshold)')
+    parser.add_argument('--mape-target', type=float, default=MAPE_TARGET, help='MAPE must be below this')
+    parser.add_argument('--r2-target', type=float, default=R2_TARGET, help='R² must be above this')
     parser.add_argument('--output', default='reports/korea/threshold_check.json')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     models_dir = Path(args.models_dir)
     if not models_dir.exists():
         log.error(f"Models directory not found: {models_dir}")
-        return
+        return EXIT_BLOCKED
 
     log.info("🎯 Checking model performance thresholds...")
-    metadata = load_model_metadata(models_dir)
-
-    results, all_passed = check_thresholds(
-        metadata,
-        mape_target=args.mape_target,
-        r2_minimum=args.r2_minimum,
-        strict_mode=args.strict_mode
-    )
-
+    results = check_thresholds(load_model_metadata(models_dir), args.mape_target, args.r2_target)
     print_threshold_report(results)
 
     output_path = Path(args.output)
-    success = generate_threshold_report(results, output_path)
+    generate_threshold_report(results, output_path)
+    log.info(f"✅ Report saved: {output_path}")
 
-    if success:
-        log.info(f"✅ Report saved: {output_path}")
-
-    # Exit with appropriate code
-    if all_passed:
-        log.info("\n✅ All models passed threshold checks!")
-        exit(0)
-    else:
-        log.warning("\n⚠️ Some models failed threshold checks")
-        exit(1 if args.strict_mode else 0)
+    return 0 if results['summary']['deployment_approved'] else EXIT_BLOCKED
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())
