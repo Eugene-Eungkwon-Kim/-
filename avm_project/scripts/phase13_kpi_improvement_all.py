@@ -13,6 +13,9 @@ import sys
 import time
 from pathlib import Path
 
+# 드라이브 문자가 환경마다 다르므로 경로는 파일 위치에서 유도한다.
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
 log = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
 
@@ -29,7 +32,7 @@ def run_phase(name: str, script: str, args: str = '') -> bool:
     cmd = f"python {script} {args}"
 
     try:
-        result = subprocess.run(cmd, shell=True, cwd='/home/user/-', check=True)
+        result = subprocess.run(cmd, shell=True, cwd=REPO_ROOT, check=True)
         elapsed = time.time() - t0
         log.info(f"✅ {name} 완료 ({elapsed:.1f}초)")
         return True
