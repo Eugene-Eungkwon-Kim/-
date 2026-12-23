@@ -50,7 +50,6 @@ def main() -> int:
     )
 
     print("\n✅ API 키 설정 완료")
-    print(f"API 키 확인: {api_key[:20]}...***")
 
     # 데이터 수집 가이드 생성
     print("\n📋 데이터 수집 가이드 생성 중...")

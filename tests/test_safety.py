@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from helpers import TempTreeTestCase
+from phonesort.hashing import keep_priority
 from phonesort.organizer import Organizer, PathValidationError
 
 JAN = datetime(2024, 1, 15, 14, 30, 22)
@@ -87,6 +88,26 @@ class DuplicateSafetyTest(TempTreeTestCase):
         survivors = [p.name for p in self.dest.rglob("*.jpg") if p.is_file()]
         self.assertEqual(len(survivors), 1)
         self.assertNotIn("(1)", survivors[0], "사본이 원본으로 남았다")
+
+    def test_numbered_camera_name_is_not_treated_as_copy(self):
+        """IMG_0001 처럼 숫자로 끝나는 원본이 이름만 바꾼 사본에 밀리면 안 된다."""
+        original = self.src("DCIM/100APPLE/IMG_0001.jpg", b"same-photo", JAN)
+        renamed = self.src("Download/photo.jpg", b"same-photo", JAN)
+
+        self.assertLess(keep_priority(original), keep_priority(renamed))
+
+    def test_camera_folder_outranks_a_copy_like_name(self):
+        original = self.src("DCIM/100APPLE/IMG_0001 (1).jpg", b"same-photo", JAN)
+        other = self.src("Download/photo.jpg", b"same-photo", JAN)
+
+        self.assertLess(keep_priority(original), keep_priority(other))
+
+    def test_original_folder_name_must_match_exactly(self):
+        """drawings 는 raw 를 품고 있어도 원본 폴더가 아니다."""
+        plain = self.src("Photos/trip.jpg", b"same-photo", datetime(2024, 1, 1))
+        lookalike = self.src("drawings/trip.jpg", b"same-photo", datetime(2024, 6, 1))
+
+        self.assertLess(keep_priority(plain), keep_priority(lookalike))
 
     def test_oldest_file_survives_among_plain_copies(self):
         """사본 표시도 카메라 폴더도 없으면 오래된 파일을 원본으로 본다.

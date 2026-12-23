@@ -21,14 +21,16 @@ BLOCK_SIZE = 1 << 16  # 64KB
 PARTIAL_SIZE = 1 << 16  # 앞/뒤에서 각각 읽을 크기
 DIGEST_SIZE = 16  # blake2b 출력 32자 hex
 
-# 사본으로 보이는 파일명 패턴 — 중복 묶음에서 먼저 사본 취급된다
+# 사본으로 보이는 파일명 패턴 — 중복 묶음에서 먼저 사본 취급된다.
+# 끝자리 숫자(_1, -2)는 넣지 않는다. IMG_0001 같은 카메라 원본명이 걸린다.
 COPY_MARKERS = re.compile(
-    r"(\(\d+\)|_copy|-copy|\bcopy\b|사본|복사본|_\d+$|-\d+$|_dup)",
+    r"(\(\d+\)|_copy|-copy|\bcopy\b|사본|복사본|_dup)",
     re.IGNORECASE,
 )
 
-# 원본이 있을 가능성이 높은 디렉토리 — 유지 우선순위가 높다
-ORIGINAL_DIRS = ("dcim", "camera", "100apple", "raw")
+# 원본이 있을 가능성이 높은 디렉토리. 이름 전체가 일치해야 한다 (drawings ≠ raw).
+ORIGINAL_DIRS = frozenset({"dcim", "camera", "camera roll", "raw"})
+APPLE_DIR = re.compile(r"\d{3}apple")
 
 
 def keep_priority(path: Path) -> tuple:
@@ -36,12 +38,12 @@ def keep_priority(path: Path) -> tuple:
 
     경로 알파벳순으로 고르면 `DCIM/IMG_0001.HEIC` 대신
     `Download/IMG_0001 (1).HEIC` 가 원본으로 뽑힐 수 있다.
-    카메라 원본을 우선 유지하고, 사본처럼 보이는 이름을 뒤로 돌린 뒤,
-    남으면 오래된 파일을 원본으로 본다.
+    카메라 폴더의 파일을 우선 유지하고, 그다음 사본처럼 보이는 이름을
+    뒤로 돌린 뒤, 남으면 오래된 파일을 원본으로 본다.
     """
     lower_parts = [p.lower() for p in path.parts[:-1]]
     in_original_dir = any(
-        any(d in part for d in ORIGINAL_DIRS) for part in lower_parts
+        part in ORIGINAL_DIRS or APPLE_DIR.fullmatch(part) for part in lower_parts
     )
     looks_like_copy = bool(COPY_MARKERS.search(path.stem))
     try:
@@ -50,8 +52,8 @@ def keep_priority(path: Path) -> tuple:
         mtime = float("inf")
 
     return (
-        looks_like_copy,        # 사본처럼 보이면 뒤로
         not in_original_dir,    # 카메라 폴더면 앞으로
+        looks_like_copy,        # 사본처럼 보이면 뒤로
         mtime,                  # 오래된 파일이 원본
         len(path.parts),
         str(path),
