@@ -13,12 +13,49 @@ md5보다 빠르고 충돌 저항도 강하다.
 
 import hashlib
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 BLOCK_SIZE = 1 << 16  # 64KB
 PARTIAL_SIZE = 1 << 16  # 앞/뒤에서 각각 읽을 크기
 DIGEST_SIZE = 16  # blake2b 출력 32자 hex
+
+# 사본으로 보이는 파일명 패턴 — 중복 묶음에서 먼저 사본 취급된다
+COPY_MARKERS = re.compile(
+    r"(\(\d+\)|_copy|-copy|\bcopy\b|사본|복사본|_\d+$|-\d+$|_dup)",
+    re.IGNORECASE,
+)
+
+# 원본이 있을 가능성이 높은 디렉토리 — 유지 우선순위가 높다
+ORIGINAL_DIRS = ("dcim", "camera", "100apple", "raw")
+
+
+def keep_priority(path: Path) -> tuple:
+    """중복 묶음 정렬 키 — 값이 작을수록 '유지할 원본'에 가깝다.
+
+    경로 알파벳순으로 고르면 `DCIM/IMG_0001.HEIC` 대신
+    `Download/IMG_0001 (1).HEIC` 가 원본으로 뽑힐 수 있다.
+    카메라 원본을 우선 유지하고, 사본처럼 보이는 이름을 뒤로 돌린 뒤,
+    남으면 오래된 파일을 원본으로 본다.
+    """
+    lower_parts = [p.lower() for p in path.parts[:-1]]
+    in_original_dir = any(
+        any(d in part for d in ORIGINAL_DIRS) for part in lower_parts
+    )
+    looks_like_copy = bool(COPY_MARKERS.search(path.stem))
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        mtime = float("inf")
+
+    return (
+        looks_like_copy,        # 사본처럼 보이면 뒤로
+        not in_original_dir,    # 카메라 폴더면 앞으로
+        mtime,                  # 오래된 파일이 원본
+        len(path.parts),
+        str(path),
+    )
 
 
 def default_workers() -> int:
@@ -93,12 +130,14 @@ def _group_by(paths, key_of):
     return groups
 
 
-def plan_duplicates(paths: list[Path], workers: int | None = None):
-    """중복 파일을 찾아 (중복→원본 매핑, 경로→해시) 를 돌려준다.
+def _duplicate_groups(paths: list[Path], workers: int | None, keeper_key):
+    """내용이 같은 파일 묶음들과, 계산한 해시를 돌려준다.
 
-    같은 내용의 파일이 여러 개면 정렬 순서상 첫 번째를 원본으로 삼고
-    나머지를 중복으로 표시한다. 해시는 실제로 계산한 파일에 대해서만 담긴다.
+    각 묶음은 keeper_key 로 정렬되므로 첫 원소가 유지 대상이다.
+    keeper_key 가 None 이면 keep_priority 를 쓴다.
     """
+    if keeper_key is None:
+        keeper_key = keep_priority
     if workers is None:
         workers = default_workers()
 
@@ -119,14 +158,36 @@ def plan_duplicates(paths: list[Path], workers: int | None = None):
     # 3단계: 남은 것만 전체 해시
     digests = _map_parallel(full_digest, narrowed, workers)
 
-    duplicate_of: dict[Path, Path] = {}
-    for group in _group_by(list(digests), digests).values():
-        if len(group) < 2:
-            continue
-        keeper, *rest = sorted(group)
-        for path in rest:
-            duplicate_of[path] = keeper
+    groups = [
+        sorted(group, key=keeper_key)
+        for group in _group_by(list(digests), digests).values()
+        if len(group) > 1
+    ]
+    return groups, digests
 
+
+def group_duplicates(
+    paths: list[Path],
+    workers: int | None = None,
+    keeper_key=None,
+) -> list[list[Path]]:
+    """중복 파일 묶음 목록. 각 묶음의 첫 원소가 유지 대상이다.
+
+    기본 선택 기준은 keep_priority (카메라 원본 우선). 다른 기준이 필요하면
+    keeper_key 로 넘긴다.
+    """
+    groups, _ = _duplicate_groups(paths, workers, keeper_key)
+    return groups
+
+
+def plan_duplicates(paths: list[Path], workers: int | None = None):
+    """중복 파일을 찾아 (중복→원본 매핑, 경로→해시) 를 돌려준다.
+
+    같은 내용의 파일이 여러 개면 keep_priority 로 원본을 고르고 나머지를
+    중복으로 표시한다. 해시는 실제로 계산한 파일에 대해서만 담긴다.
+    """
+    groups, digests = _duplicate_groups(paths, workers, None)
+    duplicate_of = {path: group[0] for group in groups for path in group[1:]}
     return duplicate_of, digests
 
 

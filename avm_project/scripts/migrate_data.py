@@ -20,11 +20,14 @@ logger = logging.getLogger(__name__)
 D_DRIVE_PATH = get_data_path()
 TIMESTAMP = datetime.now().strftime('%Y-%m-%d')
 
+# 드라이브 문자가 환경마다 다르므로(E:\avm_project 등) 경로는 파일 위치에서 유도한다.
+AVM_ROOT = Path(__file__).resolve().parents[1]
+
 
 class DataMigrator:
     def __init__(self):
         self.base_path = Path(D_DRIVE_PATH)
-        self.local_path = Path('/home/user/-/avm_project/data/raw')
+        self.local_path = AVM_ROOT / 'data' / 'raw'
 
     def migrate_from_local(self):
         """로컬 데이터를 D드라이브로 마이그레이션"""
@@ -32,6 +35,16 @@ class DataMigrator:
 
         if not self.local_path.exists():
             logger.warning(f"⚠️ 로컬 경로 없음: {self.local_path}")
+            return False
+
+        # get_data_path() 가 외장 드라이브가 아닌 저장소 안을 가리키면 출발지와
+        # 목적지가 같아진다. 그대로 두면 data/raw 를 자기 하위로 복사한다.
+        if self.local_path.resolve() == self.base_path.resolve():
+            logger.error(
+                f"❌ 출발지와 목적지가 같습니다: {self.base_path}\n"
+                f"   data_path_config.get_data_path() 가 외장 드라이브를 가리키도록 "
+                f"설정하거나 DataMigrator 의 목적지를 지정하세요."
+            )
             return False
 
         try:

@@ -90,7 +90,7 @@ def main():
     migrate_parser.set_defaults(func=run_migrate)
 
     # iphone 서브명령
-    iphone_parser = subparsers.add_parser("iphone", help="iPhone 13 Pro 파일 정리 (HEIC/Live Photo 지원)")
+    iphone_parser = subparsers.add_parser("iphone", help="iPhone 파일 정리 (HEIC / Live Photo 지원)")
     iphone_parser.add_argument("source", help="정리할 원본 폴더 경로")
     iphone_parser.add_argument("dest", help="정리된 파일을 저장할 폴더 경로")
     iphone_parser.add_argument("--dry-run", action="store_true", help="미리보기 모드")

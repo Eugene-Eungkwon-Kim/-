@@ -9,6 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+# 드라이브 문자가 환경마다 다르므로(E:\avm_project 등) 경로는 파일 위치에서 유도한다.
+AVM_ROOT = Path(__file__).resolve().parents[1]
+
 def show_deployment_options():
     """배포 옵션 표시"""
 
@@ -79,7 +82,7 @@ def deploy_local():
             "--host", "0.0.0.0"
         ]
 
-        subprocess.run(cmd, cwd="/home/user/-/avm_project", env={**dict(os.environ), **env_vars})
+        subprocess.run(cmd, cwd=AVM_ROOT, env={**dict(os.environ), **env_vars})
 
     except KeyboardInterrupt:
         print("\n\n✅ 서버 중지됨")
@@ -99,7 +102,7 @@ def deploy_docker():
     print("   예상 시간: 2-3분\n")
 
     try:
-        subprocess.run(["docker", "build", "-t", "avm-model", "."], cwd="/home/user/-/avm_project", check=True)
+        subprocess.run(["docker", "build", "-t", "avm-model", "."], cwd=AVM_ROOT, check=True)
         print("   ✅ 이미지 빌드 완료\n")
     except subprocess.CalledProcessError as e:
         print(f"   ❌ 빌드 실패: {e}")
@@ -151,7 +154,7 @@ def deploy_cloudrun():
         return False
 
     try:
-        subprocess.run(["bash", "deploy_cloudrun.sh"], cwd="/home/user/-/avm_project", check=True)
+        subprocess.run(["bash", "deploy_cloudrun.sh"], cwd=AVM_ROOT, check=True)
         print("\n   ✅ Cloud Run 배포 완료")
         return True
     except subprocess.CalledProcessError as e:

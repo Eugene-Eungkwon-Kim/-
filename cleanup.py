@@ -11,28 +11,16 @@
 """
 
 import os
-import re
 import sys
 import json
-import hashlib
 import argparse
 import subprocess
 from pathlib import Path
 from datetime import datetime
 from collections import defaultdict
 
-FILE_CATEGORIES = {
-    "사진":    {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tiff", ".tif",
-               ".heic", ".heif", ".webp", ".raw", ".cr2", ".nef", ".arw"},
-    "동영상":  {".mp4", ".mov", ".avi", ".mkv", ".m4v", ".3gp", ".wmv",
-               ".flv", ".webm", ".ts", ".mts"},
-    "음악":    {".mp3", ".flac", ".aac", ".wav", ".ogg", ".m4a", ".wma", ".opus"},
-    "문서":    {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
-               ".txt", ".hwp", ".hwpx", ".odt", ".rtf", ".csv"},
-    "압축파일": {".zip", ".rar", ".7z", ".tar", ".gz", ".bz2"},
-    "APK":    {".apk", ".xapk"},
-    "기타":   set(),
-}
+from phonesort.categories import DEFAULT_CATEGORIES, by_extension
+from phonesort.hashing import group_duplicates
 
 # 삭제해도 안전한 캐시·썸네일 디렉토리 이름 (소문자 비교)
 CACHE_DIR_NAMES = {
@@ -43,14 +31,17 @@ CACHE_DIR_NAMES = {
 # 캐시성 파일 이름 접두어
 CACHE_FILE_PREFIXES = ("thumbdata", ".trashed-")
 
-# 사본으로 보이는 파일명 패턴 (중복 그룹에서 먼저 삭제 후보가 됨)
-COPY_MARKERS = re.compile(
-    r"(\(\d+\)|_copy|-copy|\bcopy\b|사본|복사본|_\d+$|-\d+$|_dup)",
-    re.IGNORECASE,
-)
-
-# 원본이 있을 가능성이 높은 디렉토리 (중복 그룹에서 유지 우선순위가 높음)
-ORIGINAL_DIRS = ("dcim", "camera", "100apple", "raw")
+# 절대 훑지 않는 디렉토리 — 내부 파일이 해시상 중복이어도 지우면 안 되는 곳.
+# 예: .git 의 refs 는 같은 커밋을 가리키면 내용이 동일해서 '중복'으로 잡히지만
+# 지우면 브랜치가 사라진다. 의존성·가상환경도 사용자가 지울 대상이 아니다.
+PROTECTED_DIR_NAMES = {
+    ".git", ".svn", ".hg", ".bzr",
+    "node_modules", "__pycache__", ".venv", "venv", "env",
+    ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+    ".gradle", ".idea", ".vscode",
+    "system volume information", "$recycle.bin", ".spotlight-v100",
+    ".fseventsd", ".documentrevisions-v100", ".trashes",
+}
 
 # ADB 로 용량을 조회할 기기 경로
 ANDROID_PATHS = [
@@ -95,19 +86,7 @@ def parse_size(text: str) -> int:
 
 
 def get_category(path: Path) -> str:
-    ext = path.suffix.lower()
-    for cat, exts in FILE_CATEGORIES.items():
-        if ext in exts:
-            return cat
-    return "기타"
-
-
-def get_hash(path: Path, block: int = 65536) -> str:
-    h = hashlib.md5()
-    with path.open("rb") as f:
-        while chunk := f.read(block):
-            h.update(chunk)
-    return h.hexdigest()
+    return by_extension(path, DEFAULT_CATEGORIES)
 
 
 def is_cache_path(path: Path, root: Path) -> bool:
@@ -132,16 +111,32 @@ def inside(path: Path, root: Path) -> bool:
 
 # ── 스캔 ────────────────────────────────────────────────────────────────────
 
+def prune_protected(dirnames: list[str]) -> list[str]:
+    """os.walk 의 dirnames 를 제자리에서 걸러내고, 제외한 이름을 돌려준다.
+
+    os.walk 는 dirnames 를 제자리에서 수정해야 해당 하위 트리를 건너뛴다.
+    """
+    skipped = [n for n in dirnames if n.lower() in PROTECTED_DIR_NAMES]
+    if skipped:
+        dirnames[:] = [n for n in dirnames if n.lower() not in PROTECTED_DIR_NAMES]
+    return skipped
+
+
 def scan(root: Path) -> dict:
-    """디렉토리를 훑어 용량 정보를 수집."""
+    """디렉토리를 훑어 용량 정보를 수집.
+
+    PROTECTED_DIR_NAMES 에 해당하는 하위 트리는 건너뛴다.
+    """
     files: list[tuple[Path, int]] = []
     by_category: dict[str, list[int]] = defaultdict(list)
     by_folder: dict[Path, int] = defaultdict(int)
     cache_files: list[tuple[Path, int]] = []
+    skipped_dirs: list[Path] = []
     errors = 0
 
     for dirpath, dirnames, filenames in os.walk(root):
         d = Path(dirpath)
+        skipped_dirs.extend(d / n for n in prune_protected(dirnames))
         for name in filenames:
             p = d / name
             try:
@@ -166,33 +161,22 @@ def scan(root: Path) -> dict:
         "by_folder": by_folder,
         "cache_files": cache_files,
         "empty_dirs": empty_dirs,
+        "skipped_dirs": skipped_dirs,
         "errors": errors,
     }
 
 
-def keep_priority(path: Path) -> tuple:
-    """중복 그룹 정렬 키 — 값이 작을수록 '유지할 원본'에 가깝다.
+def is_protected(path: Path, root: Path) -> bool:
+    """root 기준 경로 성분에 보호 대상 디렉토리가 하나라도 있으면 True.
 
-    카메라 원본(DCIM 등)을 우선 유지하고, 사본처럼 보이는 이름을
-    먼저 삭제 후보로 돌린다. 그다음 오래된 파일을 원본으로 본다.
+    topdown=False 로 훑을 때는 dirnames 가지치기가 듣지 않으므로
+    (자식을 이미 방문한 뒤 부모를 내놓는다) 경로로 직접 걸러야 한다.
     """
-    lower_parts = [p.lower() for p in path.parts[:-1]]
-    in_original_dir = any(
-        any(d in part for d in ORIGINAL_DIRS) for part in lower_parts
-    )
-    looks_like_copy = bool(COPY_MARKERS.search(path.stem))
     try:
-        mtime = path.stat().st_mtime
-    except OSError:
-        mtime = float("inf")
-
-    return (
-        looks_like_copy,        # 사본처럼 보이면 뒤로
-        not in_original_dir,    # 카메라 폴더면 앞으로
-        mtime,                  # 오래된 파일이 원본
-        len(path.parts),
-        str(path),
-    )
+        parts = path.relative_to(root).parts
+    except ValueError:
+        return True
+    return any(p.lower() in PROTECTED_DIR_NAMES for p in parts)
 
 
 def count_empty_dirs(root: Path) -> list[Path]:
@@ -202,6 +186,8 @@ def count_empty_dirs(root: Path) -> list[Path]:
 
     for dirpath, dirnames, filenames in os.walk(root, topdown=False):
         d = Path(dirpath)
+        if is_protected(d, root):
+            continue
         child_has = any(has_file.get(d / name, False) for name in dirnames)
         has_file[d] = bool(filenames) or child_has
         if d != root and not has_file[d]:
@@ -213,32 +199,14 @@ def count_empty_dirs(root: Path) -> list[Path]:
 def find_duplicates(files: list[tuple[Path, int]]) -> tuple[list[list[Path]], int]:
     """중복 파일 그룹과 회수 가능 용량을 반환.
 
-    같은 크기의 파일만 해시하므로 전체 해시보다 훨씬 빠릅니다.
+    해싱과 유지 대상 선택 모두 phonesort.hashing 에 맡긴다
+    (크기 → 부분 해시 → 전체 해시 3단계, 유지 대상은 keep_priority).
     """
-    by_size: dict[int, list[Path]] = defaultdict(list)
-    for p, size in files:
-        if size > 0:
-            by_size[size].append(p)
+    sizes = {p: size for p, size in files if size > 0}
+    groups = group_duplicates(list(sizes))
 
-    groups: list[list[Path]] = []
-    reclaimable = 0
-
-    for size, paths in by_size.items():
-        if len(paths) < 2:
-            continue
-        by_hash: dict[str, list[Path]] = defaultdict(list)
-        for p in paths:
-            try:
-                by_hash[get_hash(p)].append(p)
-            except OSError:
-                continue
-        for same in by_hash.values():
-            if len(same) > 1:
-                same.sort(key=keep_priority)
-                groups.append(same)
-                reclaimable += size * (len(same) - 1)
-
-    groups.sort(key=lambda g: -g[0].stat().st_size * (len(g) - 1))
+    reclaimable = sum(sizes[g[0]] * (len(g) - 1) for g in groups)
+    groups.sort(key=lambda g: -sizes[g[0]] * (len(g) - 1))
     return groups, reclaimable
 
 
@@ -291,6 +259,13 @@ def print_report(root: Path, data: dict, dup_groups, dup_bytes, top: int, min_si
 
     # 회수 가능 항목
     cache_bytes = sum(s for _, s in data["cache_files"])
+    skipped = data.get("skipped_dirs", [])
+    if skipped:
+        names = sorted({d.name for d in skipped})
+        print(f"\n── 건너뛴 폴더 ({len(skipped)}개) ──")
+        print(f"  {', '.join(names[:8])}{' 외' if len(names) > 8 else ''}")
+        print(f"  → 버전관리·의존성 폴더는 내용이 해시상 중복이어도 삭제 대상에서 제외합니다.")
+
     print(f"\n── 회수 가능 항목 ──")
     print(f"  중복 파일   {len(dup_groups):>5}개 그룹   {human(dup_bytes):>9}")
     print(f"  캐시·썸네일 {len(data['cache_files']):>5}개 파일   {human(cache_bytes):>9}")
@@ -325,7 +300,7 @@ def apply_cleanup(root: Path, data: dict, dup_groups) -> dict:
 
     for g in dup_groups:
         for p in g[1:]:
-            if not inside(p, root):
+            if not inside(p, root) or is_protected(p, root):
                 continue
             try:
                 size = p.stat().st_size
@@ -336,7 +311,7 @@ def apply_cleanup(root: Path, data: dict, dup_groups) -> dict:
                 print(f"  [오류] {p}: {e}")
 
     for p, size in data["cache_files"]:
-        if not inside(p, root) or not p.exists():
+        if not inside(p, root) or is_protected(p, root) or not p.exists():
             continue
         try:
             p.unlink()
@@ -348,7 +323,7 @@ def apply_cleanup(root: Path, data: dict, dup_groups) -> dict:
     # 삭제 후 새로 빈 폴더가 될 수 있으므로 다시 훑는다
     for dirpath, _, _ in os.walk(root, topdown=False):
         d = Path(dirpath)
-        if d == root or not inside(d, root):
+        if d == root or not inside(d, root) or is_protected(d, root):
             continue
         try:
             if not any(d.iterdir()):
@@ -462,6 +437,11 @@ def main():
 
   # 100MB 이상 파일까지 함께 보기
   python cleanup.py ~/Desktop/iPhone_내보내기 --min-size 100MB --top 30
+
+  # iPhone 14 Pro 에서 ProRAW(48MP) 나 ProRes 로 촬영한 경우
+  # ProRAW 는 장당 75~90MB 라 기본 기준(50MB)에 전부 걸립니다.
+  # 정말 큰 파일만 보려면 기준을 올리세요.
+  python cleanup.py ~/Desktop/iPhone_내보내기 --min-size 200MB
 
   # 중복·캐시·빈폴더 실제 삭제
   python cleanup.py ~/Desktop/iPhone_내보내기 --apply
