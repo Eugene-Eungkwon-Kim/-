@@ -1,4 +1,5 @@
-"""배포 판정: 기준에서 크게 벗어난 모델이나 빈 결과는 승인하지 않는다."""
+"""phase14_kr_threshold_checker: 합격선(MAPE<10.5%, R²>0.84) 미달이면 배포를 막아야 한다."""
+import json
 import sys
 from pathlib import Path
 
@@ -6,31 +7,58 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from phase14_kr_threshold_checker import check_thresholds
+from phase14_kr_threshold_checker import check_thresholds, main
 
 
-def _model(mape: float, r2: float) -> dict:
-    return {"m": {"mape": mape, "r2": r2}}
+def _metrics(mape: float, r2: float) -> dict:
+    return {"mape": mape, "r2": r2}
 
 
-@pytest.mark.parametrize("mape, r2, bucket, approved", [
-    (0.09, 0.95, "passed", True),
-    (0.13, 0.95, "warned", True),
-    (0.10, 0.46, "warned", True),
-    (0.79, 0.41, "failed", False),
-    (0.20, 0.95, "failed", False),
-    (0.09, 0.30, "failed", False),
-])
-def test_only_near_misses_are_warnings(mape, r2, bucket, approved):
-    results, all_passed = check_thresholds(_model(mape, r2))
-
-    assert len(results[bucket]) == 1 and all_passed is approved
-    assert results["summary"]["deployment_approved"] is approved
+def _write_model(directory: Path, model_id: str, mape: float, r2: float) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    payload = {"model_id": model_id, "scope": "regional", "region": "Seoul", "n_samples": 100,
+               "performance": {"test_mape": mape, "test_r2": r2}}
+    (directory / f"{model_id}_metadata.json").write_text(json.dumps(payload), encoding="utf-8")
 
 
-def test_strict_mode_fails_a_near_miss():
-    assert check_thresholds(_model(0.13, 0.95), strict_mode=True)[1] is False
+def _run(tmp_path: Path) -> tuple[int, dict]:
+    out = tmp_path / "check.json"
+    code = main(["--models-dir", str(tmp_path / "models"), "--output", str(out)])
+    return code, json.loads(out.read_text(encoding="utf-8"))["summary"]
 
 
-def test_no_models_is_not_approved():
-    assert check_thresholds({})[1] is False
+def test_passing_models_are_approved(tmp_path):
+    _write_model(tmp_path / "models", "good", 0.05, 0.95)
+
+    code, summary = _run(tmp_path)
+
+    assert code == 0 and summary["deployment_approved"] is True
+
+
+def test_one_failing_model_blocks_deployment(tmp_path):
+    _write_model(tmp_path / "models", "good", 0.05, 0.95)
+    _write_model(tmp_path / "models", "bad", 0.788, 0.41)
+
+    code, summary = _run(tmp_path)
+
+    assert code == 3 and summary["deployment_approved"] is False
+    assert summary["passed"] == 1 and summary["failed"] == 1
+
+
+@pytest.mark.parametrize("mape,r2", [(0.105, 0.95), (0.05, 0.84), (float("nan"), 0.95), (0.05, float("nan"))])
+def test_boundary_and_nan_metrics_fail(mape, r2):
+    results = check_thresholds({"m": _metrics(mape, r2)})
+
+    assert results["summary"]["deployment_approved"] is False
+
+
+def test_no_models_is_not_approved(tmp_path):
+    (tmp_path / "models").mkdir()
+
+    code, summary = _run(tmp_path)
+
+    assert code == 3 and summary["deployment_approved"] is False
+
+
+def test_missing_models_dir_fails(tmp_path):
+    assert main(["--models-dir", str(tmp_path / "absent"), "--output", str(tmp_path / "o.json")]) == 3

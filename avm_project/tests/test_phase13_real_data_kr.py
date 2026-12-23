@@ -14,7 +14,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent / 'scripts'))
 
-from phase13_real_data_kr import KoreaCollector
+from phase13_real_data_kr import KOREA_REGIONS, KoreaCollector
 
 
 class TestKoreaCollector(unittest.TestCase):
@@ -71,6 +71,17 @@ class TestKoreaCollector(unittest.TestCase):
         self.assertIn('avg_ltv', df.columns)
         self.assertIn('avg_interest_rate', df.columns)
         self.assertIn('jeonse_ratio', df.columns)
+
+    def test_region_is_encoded_as_numeric_features(self) -> None:
+        """학습 코드는 숫자 열만 쓰므로, 지역은 숫자 열로도 있어야 한다."""
+        df = self.collector.collect_enriched(n_records=200)
+
+        region_cols = [c for c in df.columns if c.startswith('region_')]
+        self.assertEqual(len(region_cols), len(KOREA_REGIONS))
+        self.assertTrue((df[region_cols].sum(axis=1) == 1).all())
+        for region, group in df.groupby('region'):
+            self.assertTrue((group[f'region_{region}'] == 1).all())
+        self.assertEqual(len(df.select_dtypes(include=[np.number])[region_cols].columns), len(region_cols))
 
     def test_engineer_korea_features(self) -> None:
         """한국 특화 특성 엔지니어링"""
@@ -180,13 +191,3 @@ class TestKoreaCollector(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-
-
-def test_region_is_available_as_numeric_one_hot():
-    from phase13_real_data_kr import KOREA_REGIONS, KoreaCollector
-
-    df = KoreaCollector().collect_enriched(n_records=500)
-    columns = [f"region_{region.lower()}" for region in KOREA_REGIONS]
-
-    assert (df[columns].sum(axis=1) == 1).all()
-    assert all(df.loc[df["region"] == region, f"region_{region.lower()}"].eq(1).all() for region in KOREA_REGIONS)

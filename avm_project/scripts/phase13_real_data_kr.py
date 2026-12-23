@@ -132,6 +132,16 @@ class KoreaCollector:
 
         return df
 
+    def encode_region(self, df: pd.DataFrame) -> pd.DataFrame:
+        """지역 원-핫 열 추가.
+
+        학습 코드는 숫자 열만 입력으로 써서, 이 열이 없으면 지역별 단가 차이를
+        전국 모델이 알 수 없다. 열 순서는 KOREA_REGIONS 로 고정한다.
+        """
+        for region in KOREA_REGIONS:
+            df[f'region_{region}'] = (df['region'] == region).astype(int)
+        return df
+
     def engineer_korea_features(self, df: pd.DataFrame) -> pd.DataFrame:
         """한국 특화 특성 엔지니어링"""
         log.info("⚙️ 한국 특화 특성 생성 중...")
@@ -177,10 +187,6 @@ class KoreaCollector:
 
         # 8. 면적별 단가 (평당가)
         df['price_per_pyeong'] = df['area_m2'] / 3.3  # 1평 = 3.3m²
-
-        # 학습·추론은 숫자 컬럼만 읽으므로 지역을 원-핫으로 남겨야 전국 모델이 지역을 안다.
-        for region in KOREA_REGIONS:
-            df[f'region_{region.lower()}'] = (df['region'] == region).astype(int)
 
         return df
 
@@ -259,7 +265,7 @@ class KoreaCollector:
         log.info(f"✅ 경제지표 추가 완료")
 
         # 4단계: 특성 엔지니어링
-        df = self.engineer_korea_features(df)
+        df = self.encode_region(self.engineer_korea_features(df))
         log.info(f"✅ 특성 엔지니어링 완료 ({len(df.columns)} 특성)")
 
         # 5단계: 가격 생성
