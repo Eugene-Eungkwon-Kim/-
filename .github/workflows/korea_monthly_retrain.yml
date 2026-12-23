@@ -85,8 +85,6 @@ jobs:
         run: |
           python scripts/phase14_kr_threshold_checker.py \
             --models-dir output/models/korea \
-            --mape-target 0.11 \
-            --r2-minimum 0.50 \
             --output reports/korea/threshold_check.json
           echo "✅ Threshold checking completed"
 
