@@ -181,6 +181,7 @@ class KoreaModelTrainer:
                 'target_met': metrics['test_mape'] < KOREA_MAPE_TARGET,
                 'training_sec': round(elapsed, 1),
                 'model_size_mb': round(model_path.stat().st_size / 1024 / 1024, 2),
+                'created_date': datetime.now().isoformat(),
             }
 
             with open(self.models_dir / f'KR_{region.lower()}_v1.0_metadata.json', 'w') as f:

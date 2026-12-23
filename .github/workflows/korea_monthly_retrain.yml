@@ -37,7 +37,6 @@ jobs:
 
       - name: Step 1 - Data Collection
         id: data_collection
-        continue-on-error: true
         env:
           VWORLD_API_KEY: ${{ secrets.VWORLD_API_KEY }}
           BOK_API_KEY: ${{ secrets.BOK_API_KEY }}
@@ -51,7 +50,6 @@ jobs:
           echo "✅ Data collection completed"
 
       - name: Step 2 - Quality Validation
-        continue-on-error: true
         run: |
           python scripts/phase13_quality_monitor.py \
             --reports-dir data/raw \
@@ -61,7 +59,6 @@ jobs:
 
       - name: Step 3 - Model Training
         id: model_training
-        continue-on-error: true
         run: |
           # --data 생략 시 기본값이 data/raw/KR_raw.csv 라 Step 1 산출물과
           # 그대로 맞는다.
@@ -70,7 +67,6 @@ jobs:
           echo "✅ Model training completed"
 
       - name: Step 4 - Performance Analysis
-        continue-on-error: true
         run: |
           python scripts/phase14_kr_performance_analyzer.py \
             --models-dir output/models/korea \
@@ -78,7 +74,6 @@ jobs:
           echo "✅ Performance analysis completed"
 
       - name: Step 5 - Model Comparison
-        continue-on-error: true
         run: |
           python scripts/phase14_kr_model_comparison.py \
             --current-models output/models/korea \
@@ -87,7 +82,6 @@ jobs:
 
       - name: Step 6 - Threshold Checking
         id: threshold_check
-        continue-on-error: true
         run: |
           python scripts/phase14_kr_threshold_checker.py \
             --models-dir output/models/korea \
@@ -98,7 +92,7 @@ jobs:
 
       - name: Upload Artifacts
         if: always()
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: korea_models_and_reports
           path: |

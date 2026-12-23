@@ -90,8 +90,9 @@ def check_sla(summary_path: str, target_latency_ms: float = 5.0) -> int:
         failed = 0
 
         for country, model_info in results.items():
-            bench = model_info.get('benchmark', {})
-            p50 = bench.get('p50_ms', float('inf'))
+            # 병합 요약에는 benchmark 가 없어 변환 검증 때 잰 단건 지연을 쓴다. 둘 다 없으면 실패.
+            measured = model_info.get('validation', {}).get('onnx_single_latency_ms', float('inf'))
+            p50 = model_info.get('benchmark', {}).get('p50_ms', measured)
             status = '✅' if p50 < target_latency_ms else '⚠️'
             print(f"{status} {country}: p50={p50:.2f}ms (target < {target_latency_ms}ms)")
 
@@ -117,11 +118,11 @@ def summarize_reports(reports_dir: str, output_path: str = 'output/validation_su
             'overall_status': 'UNKNOWN',
         }
 
-        for report_file in sorted(reports_path.glob('**/conversion_report.json')):
+        for report_file in sorted(reports_path.glob('**/*conversion_report.json')):
             try:
                 with open(report_file) as f:
                     report = json.load(f)
-                country = report.get('model', '').split('_')[0].upper()
+                country = Path(report.get('model', '')).name.split('_')[0].upper()
                 if not country or country == 'OUTPUT':
                     continue
 
@@ -134,7 +135,8 @@ def summarize_reports(reports_dir: str, output_path: str = 'output/validation_su
             except Exception as e:
                 log.warning(f"Failed to parse {report_file}: {e}")
 
-        all_pass = all(m.get('status') == 'PASS' for m in summary['models'].values())
+        # all([]) 은 True 라서 보고서가 없으면 빈 결과가 합격이 된다.
+        all_pass = bool(summary['models']) and all(m.get('status') == 'PASS' for m in summary['models'].values())
         summary['overall_status'] = 'PASS' if all_pass else 'FAIL'
 
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
@@ -143,6 +145,9 @@ def summarize_reports(reports_dir: str, output_path: str = 'output/validation_su
 
         print(f"✅ Summary: {len(summary['models'])} models, status={summary['overall_status']}")
         print(f"   Written to {output_path}")
+        if not summary['models']:
+            log.error(f"No conversion reports under {reports_dir}")
+            return 1
         return 0
     except Exception as e:
         log.error(f"Summarization failed: {e}")

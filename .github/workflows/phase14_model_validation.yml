@@ -25,22 +25,31 @@ jobs:
         include:
           - country: KR
             country_lower: kr
+            leak_patterns: price_local,indexed_price
           - country: BR
             country_lower: br
+            leak_patterns: price_brl,indexed_price
           - country: SG
             country_lower: sg
+            leak_patterns: price_local,indexed_price
           - country: HK
             country_lower: hk
+            leak_patterns: price_local,indexed_price
           - country: UK
             country_lower: uk
+            leak_patterns: price_local,indexed_price
           - country: DE
             country_lower: de
+            leak_patterns: price_local,indexed_price
           - country: AU
             country_lower: au
+            leak_patterns: price_local,indexed_price
           - country: CA
             country_lower: ca
+            leak_patterns: price_local,indexed_price
           - country: TH
             country_lower: th
+            leak_patterns: price_local,indexed_price
 
     steps:
       - uses: actions/checkout@v4
@@ -55,29 +64,39 @@ jobs:
         run: |
           pip install -q numpy pandas scikit-learn xgboost lightgbm onnxruntime skl2onnx onnxmltools openpyxl
 
+      - name: Check model exists (${{ matrix.country }})
+        id: model
+        run: |
+          model=output/models/${{ matrix.country_lower }}_production_v1.0.pkl
+          if [ -f "$model" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::${{ matrix.country }} 검증 건너뜀 — $model 이 저장소에 없음"
+          fi
+
       - name: Convert to ONNX (${{ matrix.country }})
+        if: steps.model.outputs.present == 'true'
         run: |
           python scripts/phase13_stacking_converter.py \
             --model output/models/${{ matrix.country_lower }}_production_v1.0.pkl \
             --data data/processed/${{ matrix.country }}_engineered.csv \
             --output output/converted_models/${{ matrix.country_lower }}_production_v1.0.onnx \
-            --leak-patterns "price_local,indexed_price"
-        continue-on-error: true
+            --leak-patterns "${{ matrix.leak_patterns }}"
 
       - name: Validate ONNX conversion (${{ matrix.country }})
+        if: steps.model.outputs.present == 'true'
         run: |
           python scripts/phase14_monitor.py validate-onnx \
             --model output/converted_models/${{ matrix.country_lower }}_production_v1.0.onnx \
             --min-match-rate 0.99 \
             --country ${{ matrix.country }}
-        continue-on-error: true
 
       - name: Run inference benchmark (${{ matrix.country }})
+        if: steps.model.outputs.present == 'true'
         run: |
           python scripts/phase13_inference_engine.py \
             --model output/converted_models/${{ matrix.country_lower }}_production_v1.0.onnx \
             --output output/benchmark_results_${{ matrix.country }}.json
-        continue-on-error: true
 
       - name: Upload conversion report
         if: always()
@@ -100,6 +119,14 @@ jobs:
         with:
           path: avm_project/reports/
 
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -q numpy
+
       - name: Generate validation summary
         run: |
           python scripts/phase14_monitor.py summarize-reports \
@@ -113,6 +140,7 @@ jobs:
             --target-latency-ms 5.0
 
       - name: Archive summary
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: validation-summary

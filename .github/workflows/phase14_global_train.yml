@@ -32,17 +32,26 @@ jobs:
         # KR이 없어(한국 전용 파이프라인은 phase13_korea_model_trainer.py로
         # 별도 분리돼 있다, korea_monthly_retrain.yml 참고) 항상 argparse
         # 오류로 실패했다. 한국 재학습은 그 워크플로우가 전담한다.
+        # 나라별 종료 코드를 모아, 하나라도 실패하면 단계를 실패시킨다(단순 wait 는 실패를 삼킨다).
+        # BR 은 global 파이프라인에 설정이 없어 전용 3단계 스크립트를 쓴다.
         run: |
-          python scripts/phase13_global_pipeline.py --country BR &
-          python scripts/phase13_global_pipeline.py --country SG &
-          python scripts/phase13_global_pipeline.py --country HK &
-          python scripts/phase13_global_pipeline.py --country UK &
-          python scripts/phase13_global_pipeline.py --country DE &
-          python scripts/phase13_global_pipeline.py --country AU &
-          python scripts/phase13_global_pipeline.py --country CA &
-          python scripts/phase13_global_pipeline.py --country TH &
-          wait
-        continue-on-error: true
+          declare -A pids
+          (python scripts/phase13_brazil_data_collector.py \
+            && python scripts/phase13_brazil_feature_engineering.py \
+            && python scripts/phase13_brazil_model_trainer.py) &
+          pids[BR]=$!
+          for country in SG HK UK DE AU CA TH; do
+            python scripts/phase13_global_pipeline.py --country "$country" &
+            pids[$country]=$!
+          done
+          failed=""
+          for country in "${!pids[@]}"; do
+            wait "${pids[$country]}" || failed="$failed $country"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::재학습 실패:$failed"
+            exit 1
+          fi
 
       - name: Archive models
         if: always()
@@ -53,17 +62,6 @@ jobs:
           retention-days: 30
 
       - name: Check MAPE targets
+        if: always()
         run: |
           python scripts/phase14_monitor.py check-mape --threshold 0.105
-
-      - name: Notify on failure
-        if: failure()
-        uses: actions/github-script@v7
-        with:
-          script: |
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: '❌ Monthly retraining failed. Check logs.'
-            })
