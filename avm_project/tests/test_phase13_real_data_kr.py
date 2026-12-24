@@ -34,6 +34,12 @@ class TestKoreaCollector(unittest.TestCase):
         self.assertIn('latitude', df.columns)
         self.assertIn('longitude', df.columns)
 
+    def test_property_ids_are_unique_across_regions(self) -> None:
+        """대구와 대전처럼 앞 글자가 같은 지역도 ID 가 겹치면 안 된다."""
+        df = self.collector.collect_enriched(n_records=2000)
+
+        self.assertEqual(int(df['property_id'].duplicated().sum()), 0)
+
     def test_enrich_with_address(self) -> None:
         """주소 표준화"""
         df = pd.DataFrame({

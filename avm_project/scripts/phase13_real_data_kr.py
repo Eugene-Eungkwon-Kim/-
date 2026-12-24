@@ -75,7 +75,7 @@ class KoreaCollector:
         for _ in range(n_records):
             # V-World Mock 응답 (실제 API는 지역별 쿼리)
             row = {
-                'property_id': f'KR_{region[:2].upper()}_{len(rows):06d}',
+                'property_id': f'KR_{region.upper()}_{len(rows):06d}',
                 'region': region,
                 'property_type': np.random.choice(list(PROPERTY_TYPES.keys()), p=list(PROPERTY_TYPES.values())),
                 'area_m2': np.random.uniform(40, 400),
