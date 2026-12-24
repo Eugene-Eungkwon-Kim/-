@@ -29,6 +29,9 @@ COUNTRY_CONFIGS: Dict[str, Dict] = {
     'AU': {'min_price': 200_000, 'max_price': 2_000_000, 'currency': 'AUD'},
     'CA': {'min_price': 100_000, 'max_price': 2_000_000, 'currency': 'CAD'},
     'TH': {'min_price': 1_000_000, 'max_price': 100_000_000, 'currency': 'THB'},
+    # 만원·억원 단위 혼입을 잡는 범위. 한국 데이터에는 침실 수 항목이 없다.
+    'KR': {'min_price': 10_000_000, 'max_price': 50_000_000_000, 'currency': 'KRW',
+           'critical_columns': ['property_id', 'price_local', 'area_m2', 'year_built']},
 }
 
 CRITICAL_COLUMNS = ['property_id', 'price_local', 'area_m2', 'bedrooms', 'year_built']
@@ -72,10 +75,15 @@ def detect_outliers(series: pd.Series, column: str) -> Tuple[pd.Series, int]:
     return outliers, outliers.sum()
 
 
-def validate_schema(df: pd.DataFrame) -> Tuple[bool, List[str]]:
+def critical_columns(country: str) -> List[str]:
+    """국가별 필수 열. 따로 정하지 않은 국가는 공통 목록을 쓴다."""
+    return COUNTRY_CONFIGS.get(country, {}).get('critical_columns', CRITICAL_COLUMNS)
+
+
+def validate_schema(df: pd.DataFrame, required: List[str] = CRITICAL_COLUMNS) -> Tuple[bool, List[str]]:
     """Validate required columns and types."""
     issues = []
-    for col in CRITICAL_COLUMNS:
+    for col in required:
         if col not in df.columns:
             issues.append(f"Missing critical column: {col}")
     for col in NUMERIC_COLUMNS:
@@ -89,12 +97,13 @@ def validate_schema(df: pd.DataFrame) -> Tuple[bool, List[str]]:
     return len(issues) == 0, issues
 
 
-def check_null_values(df: pd.DataFrame, tolerance: float = 0.01) -> Tuple[bool, Dict[str, float], List[str]]:
+def check_null_values(df: pd.DataFrame, tolerance: float = 0.01,
+                      required: List[str] = CRITICAL_COLUMNS) -> Tuple[bool, Dict[str, float], List[str]]:
     """Check for excessive null values."""
     null_pcts = (df.isnull().sum() / len(df)).to_dict()
     issues = []
     for col, pct in null_pcts.items():
-        if col in CRITICAL_COLUMNS and pct > tolerance:
+        if col in required and pct > tolerance:
             issues.append(f"Critical column {col} has {pct:.1%} nulls (tolerance: {tolerance:.1%})")
     return len(issues) == 0, null_pcts, issues
 
@@ -171,14 +180,15 @@ def validate_dataframe(df: pd.DataFrame, country: str) -> Tuple[int, Dict[str, i
     passed_mask = pd.Series([True] * len(df), index=df.index)
 
     # Schema validation
-    schema_ok, schema_issues = validate_schema(df)
+    required = critical_columns(country)
+    schema_ok, schema_issues = validate_schema(df, required)
     if not schema_ok:
         all_issues.extend(schema_issues)
         issue_counts['schema'] = len(schema_issues)
         return 0, issue_counts, all_issues
 
     # Null check
-    null_ok, null_pcts, null_issues = check_null_values(df)
+    null_ok, null_pcts, null_issues = check_null_values(df, required=required)
     all_issues.extend(null_issues)
     if null_issues:
         issue_counts['null_values'] = len(null_issues)

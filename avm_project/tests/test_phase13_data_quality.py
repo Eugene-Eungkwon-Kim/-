@@ -292,5 +292,38 @@ class TestReportSerialization(unittest.TestCase):
                 self.assertEqual(loaded['total_records'], 2)
 
 
+class TestKoreaQuality(unittest.TestCase):
+    """한국 데이터는 침실 수가 없다. 그래도 나머지 검사는 실행돼야 한다."""
+
+    def _frame(self, prices: list) -> pd.DataFrame:
+        n = len(prices)
+        return pd.DataFrame({
+            'property_id': [f'KR_{i}' for i in range(n)],
+            'price_local': prices,
+            'area_m2': [84.0] * n,
+            'year_built': [2000] * n,
+            'latitude': [37.5] * n,
+            'longitude': [127.0] * n,
+        })
+
+    def test_korea_data_without_bedrooms_passes(self) -> None:
+        report = generate_quality_report(self._frame([900_000_000.0, 500_000_000.0]), 'KR', 'x.csv')
+
+        self.assertEqual(report.issues_by_type, {})
+        self.assertEqual(report.pass_rate, 1.0)
+
+    def test_korea_price_in_wrong_unit_is_rejected(self) -> None:
+        """만원 단위로 잘못 들어온 값(90,000)은 걸러야 한다."""
+        report = generate_quality_report(self._frame([900_000_000.0, 90_000.0]), 'KR', 'x.csv')
+
+        self.assertEqual(report.issues_by_type.get('price_out_of_range'), 1)
+        self.assertFalse(report.overall_passed)
+
+    def test_other_countries_still_require_bedrooms(self) -> None:
+        report = generate_quality_report(self._frame([500_000.0]), 'SG', 'x.csv')
+
+        self.assertIn('schema', report.issues_by_type)
+
+
 if __name__ == '__main__':
     unittest.main()
