@@ -1,6 +1,6 @@
 package com.loan4u.features
 
-/** User-provided property inputs; the rest of the 22-feature contract is derived. */
+/** User-provided property inputs; the rest of the 32-feature contract is derived. */
 data class PropertyInput(
     val region: String = "Seoul",
     val areaM2: Double = 84.0,
@@ -8,7 +8,7 @@ data class PropertyInput(
 )
 
 /**
- * Builds the model's 22-feature vector in the trained column order.
+ * Builds the model's 32-feature vector in the trained column order.
  * MUST stay identical to scripts/phase14_2_kr_inference.py and the iOS
  * FeatureEngineering.swift.
  */
@@ -22,6 +22,8 @@ object FeatureEngineering {
         "gangnam_premium", "age_depreciation", "ltv_impact", "rate_impact",
         "jeonse_adjustment", "economic_stress_factor", "rate_sensitivity",
         "brand_premium", "price_per_pyeong",
+        "region_Seoul", "region_Busan", "region_Daegu", "region_Incheon", "region_Daejeon",
+        "region_Gwangju", "region_Ulsan", "region_Gyeonggi", "region_Gangwon", "region_Chungbuk",
     )
 
     private val macro = mapOf(
@@ -78,10 +80,11 @@ object FeatureEngineering {
             "rate_sensitivity" to macro.getValue("rate_sensitivity"),
             "brand_premium" to meta.brand,
             "price_per_pyeong" to input.areaM2 / 3.3,
-        )
+        ) + featureOrder.filter { it.startsWith("region_") }
+            .associateWith { if (it == "region_${input.region}") 1.0 else 0.0 }
     }
 
-    /** Ordered FloatArray[22] matching the trained column order. */
+    /** Ordered FloatArray[32] matching the trained column order. */
     fun buildVector(input: PropertyInput): FloatArray {
         val feats = buildFeatures(input)
         return FloatArray(featureOrder.size) { i -> (feats[featureOrder[i]] ?: 0.0).toFloat() }

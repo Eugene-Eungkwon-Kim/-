@@ -4,17 +4,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class FeatureEngineeringTest {
-    @Test fun contractHas22Features() {
-        assertEquals(22, FeatureEngineering.featureOrder.size)
+    @Test fun contractHas32Features() {
+        assertEquals(32, FeatureEngineering.featureOrder.size)
     }
 
     @Test fun vectorMatchesContractLength() {
-        assertEquals(22, FeatureEngineering.buildVector(PropertyInput()).size)
+        assertEquals(32, FeatureEngineering.buildVector(PropertyInput()).size)
     }
 
     @Test fun featureOrderMatchesTrainedColumns() {
         assertEquals("area_m2", FeatureEngineering.featureOrder.first())
-        assertEquals("price_per_pyeong", FeatureEngineering.featureOrder.last())
+        assertEquals("region_Chungbuk", FeatureEngineering.featureOrder.last())
         assertEquals("building_age", FeatureEngineering.featureOrder[4])
     }
 

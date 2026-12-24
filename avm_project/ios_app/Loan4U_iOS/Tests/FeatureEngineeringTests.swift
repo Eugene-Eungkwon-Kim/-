@@ -2,19 +2,19 @@ import XCTest
 @testable import Loan4U_iOS
 
 final class FeatureEngineeringTests: XCTestCase {
-    func testContractHas22Features() {
-        XCTAssertEqual(FeatureEngineering.featureOrder.count, 22)
+    func testContractHas32Features() {
+        XCTAssertEqual(FeatureEngineering.featureOrder.count, 32)
     }
 
     func testVectorMatchesContractLength() {
         let vector = FeatureEngineering.buildVector(PropertyInput())
-        XCTAssertEqual(vector.count, 22)
+        XCTAssertEqual(vector.count, 32)
     }
 
     func testFeatureOrderMatchesTrainedColumns() {
-        // Must match config/feature_contract.json exactly.
+        // Must match scripts/phase14_2_kr_inference.py exactly.
         XCTAssertEqual(FeatureEngineering.featureOrder.first, "area_m2")
-        XCTAssertEqual(FeatureEngineering.featureOrder.last, "price_per_pyeong")
+        XCTAssertEqual(FeatureEngineering.featureOrder.last, "region_Chungbuk")
         XCTAssertEqual(FeatureEngineering.featureOrder[4], "building_age")
     }
 
