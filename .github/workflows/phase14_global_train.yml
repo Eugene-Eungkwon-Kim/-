@@ -58,7 +58,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: retrained-models
-          path: avm_project/output/models/
+          # 검증 워크플로가 변환에 쓸 가공 데이터까지 함께 넘긴다.
+          path: |
+            avm_project/output/models/
+            avm_project/data/processed/
           retention-days: 30
 
       - name: Check MAPE targets

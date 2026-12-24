@@ -7,14 +7,49 @@ on:
       # 없으면 이 트리거가 실제로는 절대 일치하지 않는다.
       - 'avm_project/output/models/**_production_*.pkl'
       - 'avm_project/scripts/phase13_stacking_converter.py'
+  workflow_run:
+    workflows: [Phase 14 - Global Model Retraining]
+    types: [completed]
   workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
 
 defaults:
   run:
     working-directory: avm_project
 
 jobs:
+  # 모델은 저장소에 커밋하지 않으므로 재학습 실행의 산출물을 받아 검증한다.
+  resolve-retrain:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    defaults:
+      run:
+        working-directory: .
+    outputs:
+      run_id: ${{ steps.retrain.outputs.run_id }}
+    steps:
+      - name: Find the retraining run
+        id: retrain
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          id="$TRIGGER_RUN_ID"
+          if [ -z "$id" ]; then
+            id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow phase14_global_train.yml \
+              --branch "$GITHUB_REF_NAME" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          fi
+          if [ -z "$id" ]; then
+            echo "::error::$GITHUB_REF_NAME 에 성공한 재학습 실행이 없음"
+            exit 1
+          fi
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
+
   validate-and-convert:
+    needs: resolve-retrain
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -64,6 +99,14 @@ jobs:
         run: |
           pip install -q numpy pandas scikit-learn xgboost lightgbm onnxruntime skl2onnx onnxmltools openpyxl
 
+      - name: Download retrained models
+        uses: actions/download-artifact@v4
+        with:
+          name: retrained-models
+          path: avm_project/
+          run-id: ${{ needs.resolve-retrain.outputs.run_id }}
+          github-token: ${{ github.token }}
+
       - name: Check model exists (${{ matrix.country }})
         id: model
         run: |
@@ -71,7 +114,7 @@ jobs:
           if [ -f "$model" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::${{ matrix.country }} 검증 건너뜀 — $model 이 저장소에 없음"
+            echo "::warning::${{ matrix.country }} 검증 건너뜀 — 재학습 산출물에 $model 이 없음"
           fi
 
       - name: Convert to ONNX (${{ matrix.country }})
@@ -107,9 +150,9 @@ jobs:
           retention-days: 30
 
   merge-results:
-    needs: validate-and-convert
+    needs: [resolve-retrain, validate-and-convert]
     runs-on: ubuntu-latest
-    if: always()
+    if: always() && needs.resolve-retrain.result == 'success'
 
     steps:
       - uses: actions/checkout@v4
