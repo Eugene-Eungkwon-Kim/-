@@ -28,6 +28,7 @@
     "db:migrate:dry-run": "vite-node src/db/migrate-cli.ts dry-run"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20.10.0",
     "@types/pg": "^8.11.6",

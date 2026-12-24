@@ -156,7 +156,7 @@ def test_parse_ios():
     return ios
 
 
-def test_recommend(b, ios, s, items, wl, locks):
+def check_recommend(b, ios, s, items, wl, locks):
     print("\n── recommend (측정값 → 조치) ──")
     recs = recommend({
         "battery": b, "ios": ios, "screen": s,
@@ -210,7 +210,7 @@ def main():
     wl = test_parse_deviceidle()
     s = test_parse_screen()
     ios = test_parse_ios()
-    test_recommend(b, ios, s, items, wl, locks)
+    check_recommend(b, ios, s, items, wl, locks)
     test_korean_helpers()
 
     print("\n" + "=" * 46)
