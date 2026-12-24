@@ -3,7 +3,7 @@
 Phase 14.2.KR - Model Integration Test (contract-driven)
 
 Verifies every KR model loads and produces a realistic price for a realistic
-property, using the shared 22-feature contract (phase14_2_kr_inference).
+property, using the shared 32-feature contract (phase14_2_kr_inference).
 
 실행:
     python scripts/phase14_2_kr_model_integration_test.py

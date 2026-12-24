@@ -1,19 +1,19 @@
 import Foundation
 
 /// Property inputs the user actually provides. Everything else in the model's
-/// 22-feature contract is derived deterministically (see FeatureEngineering).
+/// 32-feature contract is derived deterministically (see FeatureEngineering).
 struct PropertyInput {
     var region: String = "Seoul"
     var areaM2: Double = 84.0
     var yearBuilt: Int = 2015
 }
 
-/// Builds the model's 22-feature vector in the trained column order.
+/// Builds the model's 32-feature vector in the trained column order.
 /// This MUST stay identical to scripts/phase14_2_kr_inference.py.
 enum FeatureEngineering {
     static let currentYear = 2026
 
-    /// Canonical trained column order (config/feature_contract.json).
+    /// Canonical trained column order (scripts/phase14_2_kr_inference.py).
     static let featureOrder: [String] = [
         "area_m2", "year_built", "latitude", "longitude", "building_age",
         "interest_rate", "gdp_growth", "inflation_rate", "economic_stress",
@@ -21,6 +21,8 @@ enum FeatureEngineering {
         "gangnam_premium", "age_depreciation", "ltv_impact", "rate_impact",
         "jeonse_adjustment", "economic_stress_factor", "rate_sensitivity",
         "brand_premium", "price_per_pyeong",
+        "region_Seoul", "region_Busan", "region_Daegu", "region_Incheon", "region_Daejeon",
+        "region_Gwangju", "region_Ulsan", "region_Gyeonggi", "region_Gangwon", "region_Chungbuk",
     ]
 
     /// National macro snapshot (config/kr_macro_snapshot.json).
@@ -56,7 +58,7 @@ enum FeatureEngineering {
     static func buildFeatures(_ input: PropertyInput) -> [String: Double] {
         let meta = regionMeta[input.region] ?? (37.5, 127.0, 1.0)
         let buildingAge = Double(currentYear - input.yearBuilt)
-        return [
+        var features: [String: Double] = [
             "area_m2": input.areaM2,
             "year_built": Double(input.yearBuilt),
             "latitude": meta.lat,
@@ -80,9 +82,13 @@ enum FeatureEngineering {
             "brand_premium": meta.brand,
             "price_per_pyeong": input.areaM2 / 3.3,
         ]
+        for name in featureOrder where name.hasPrefix("region_") {
+            features[name] = name == "region_\(input.region)" ? 1.0 : 0.0
+        }
+        return features
     }
 
-    /// Ordered [22] Float vector matching the trained column order.
+    /// Ordered [32] Float vector matching the trained column order.
     static func buildVector(_ input: PropertyInput) -> [Float] {
         let feats = buildFeatures(input)
         return featureOrder.map { Float(feats[$0] ?? 0.0) }

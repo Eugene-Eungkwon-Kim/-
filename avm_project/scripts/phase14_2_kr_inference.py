@@ -2,14 +2,14 @@
 """
 Phase 14.2.KR - Shared Inference Contract (Single Source of Truth)
 
-Builds the exact 22-feature vector the KR models were trained on, in the
+Builds the exact 32-feature vector the KR models were trained on, in the
 trained column order, from a minimal property input plus a macro snapshot.
 
 This module is the canonical reference; iOS (Swift) and Android (Kotlin)
 feature engineering MUST reproduce build_feature_vector() identically.
 
-Feature order is loaded from config/feature_contract.json (derived from the
-training data's numeric columns minus leak patterns).
+FEATURE_ORDER is the training data's numeric columns minus leak patterns;
+tests/test_kr_feature_contract.py checks it against training, iOS and Android.
 """
 
 import json
@@ -21,9 +21,24 @@ import numpy as np
 CONFIG_DIR = Path(__file__).resolve().parent.parent / 'config'
 
 
+TRAINED_REGIONS = (
+    'Seoul', 'Busan', 'Daegu', 'Incheon', 'Daejeon',
+    'Gwangju', 'Ulsan', 'Gyeonggi', 'Gangwon', 'Chungbuk',
+)
+
+FEATURE_ORDER = (
+    'area_m2', 'year_built', 'latitude', 'longitude', 'building_age',
+    'interest_rate', 'gdp_growth', 'inflation_rate', 'economic_stress',
+    'avg_ltv', 'avg_interest_rate', 'jeonse_ratio', 'is_gangnam',
+    'gangnam_premium', 'age_depreciation', 'ltv_impact', 'rate_impact',
+    'jeonse_adjustment', 'economic_stress_factor', 'rate_sensitivity',
+    'brand_premium', 'price_per_pyeong',
+    *(f'region_{name}' for name in TRAINED_REGIONS),
+)
+
+
 def load_contract() -> List[str]:
-    data = json.loads((CONFIG_DIR / 'feature_contract.json').read_text())
-    return data['feature_order']
+    return list(FEATURE_ORDER)
 
 
 def load_macro() -> Dict[str, float]:
@@ -53,7 +68,7 @@ def build_features(
     year_built: int,
     current_year: int = 2026,
 ) -> Dict[str, float]:
-    """Compute all 22 named features deterministically."""
+    """Compute all 32 named features deterministically."""
     macro = load_macro()
     meta = load_region_meta().get(region, {})
 
@@ -81,6 +96,7 @@ def build_features(
         'rate_sensitivity': macro['rate_sensitivity'],
         'brand_premium': float(meta.get('brand_premium', 1.0)),
         'price_per_pyeong': float(area_m2) / 3.3,
+        **{f'region_{name}': float(name == region) for name in TRAINED_REGIONS},
     }
     return feats
 
@@ -91,7 +107,7 @@ def build_feature_vector(
     year_built: int,
     current_year: int = 2026,
 ) -> np.ndarray:
-    """Ordered [1, 22] float32 vector matching the trained column order."""
+    """Ordered [1, 32] float32 vector matching the trained column order."""
     order = load_contract()
     feats = build_features(region, area_m2, year_built, current_year)
     vec = np.array([[feats[name] for name in order]], dtype=np.float32)

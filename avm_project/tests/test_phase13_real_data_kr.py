@@ -5,8 +5,11 @@ Phase 13.7 Korea Real Data Collector Tests
 한국 부동산 데이터 수집, 특성 엔지니어링, 가격 생성 검증.
 """
 
+import contextlib
 import sys
+import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import pandas as pd
@@ -14,7 +17,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent / 'scripts'))
 
-from phase13_real_data_kr import KOREA_REGIONS, KoreaCollector
+from phase13_real_data_kr import KOREA_REGIONS, KoreaCollector, main
 
 
 class TestKoreaCollector(unittest.TestCase):
@@ -39,6 +42,23 @@ class TestKoreaCollector(unittest.TestCase):
         df = self.collector.collect_enriched(n_records=2000)
 
         self.assertEqual(int(df['property_id'].duplicated().sum()), 0)
+
+    def test_building_age_matches_year_built(self) -> None:
+        df = self.collector.collect_vworld_properties('Seoul', 200)
+
+        self.assertTrue((df['building_age'] == 2026 - df['year_built']).all())
+
+    def test_main_stops_the_pipeline_when_quality_fails(self) -> None:
+        """품질 검사 미통과면 학습으로 넘어가지 않도록 실패로 끝나야 한다."""
+        report = mock.Mock(overall_passed=False, total_records=1, passed_records=0, pass_rate=0.0)
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                mock.patch.object(sys, 'argv', ['x', '--records', '100']), \
+                mock.patch('phase13_real_data_kr.generate_quality_report', return_value=report), \
+                mock.patch('phase13_real_data_kr.save_report'), \
+                self.assertRaises(SystemExit) as caught:
+            main()
+
+        self.assertEqual(caught.exception.code, 3)
 
     def test_enrich_with_address(self) -> None:
         """주소 표준화"""

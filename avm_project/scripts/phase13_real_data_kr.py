@@ -73,16 +73,17 @@ class KoreaCollector:
         rows = []
 
         for _ in range(n_records):
+            year_built = np.random.randint(1985, 2024)
             # V-World Mock 응답 (실제 API는 지역별 쿼리)
             row = {
                 'property_id': f'KR_{region.upper()}_{len(rows):06d}',
                 'region': region,
                 'property_type': np.random.choice(list(PROPERTY_TYPES.keys()), p=list(PROPERTY_TYPES.values())),
                 'area_m2': np.random.uniform(40, 400),
-                'year_built': np.random.randint(1985, 2024),
+                'year_built': year_built,
                 'latitude': np.random.uniform(36.0, 38.5),
                 'longitude': np.random.uniform(125.0, 130.0),
-                'building_age': 2026 - np.random.randint(1985, 2024),
+                'building_age': 2026 - year_built,
             }
             rows.append(row)
 
@@ -304,7 +305,8 @@ def main() -> None:
     log.info(f"  Pass Rate: {report.pass_rate:.1%}")
     log.info(f"  Status: {'✅ PASS' if report.overall_passed else '⚠️ REVIEW'}")
 
-    exit(0)
+    # 3: 검토 필요. 워크플로가 학습 단계로 넘어가지 않는다.
+    sys.exit(0 if report.overall_passed else 3)
 
 
 if __name__ == '__main__':
