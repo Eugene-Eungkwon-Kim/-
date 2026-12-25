@@ -27,10 +27,9 @@ from app.integrations.http_client import AuthFetchError, TransientFetchError
 from app.integrations.korea_api import KoreaLandAPI
 from console import tolerate_console_encoding
 from data_locator import MARKER_DIRNAME
+from rtms_keys import KEY_ENV_VARS
 
 EXIT_OK, EXIT_AUTH, EXIT_SCHEMA, EXIT_INPUT = 0, 2, 3, 75
-KEY_ENV_VARS = ("DATAGOVKR_DECODING_KEY", "KOREA_API_KEY", "RTMS_SERVICE_KEY",
-                "DATA_GO_KR_SERVICE_KEY", "PUBLIC_DATA_SERVICE_KEY")
 FIELDS = ("price", "trade_date", "complex_id", "area", "floor", "build_year")
 PAUSE_SECONDS = 0.2
 # 계약 후 30일까지 신고가 들어온다. 그 달 + 2개월의 이 날 이후에 받은 파일만 다시 받지 않는다.

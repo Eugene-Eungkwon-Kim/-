@@ -18,10 +18,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Sequence
 
-from collect_stage1_rtms import KEY_ENV_VARS
 from console import tolerate_console_encoding
 from data_locator import resolve_data_root
 from exceptions import DataRootNotFoundError, DataValidationError
+from rtms_keys import KEY_ENV_VARS
 
 EXIT_OK, EXIT_BLOCKED = 0, 75
 PACKAGES = ("pandas", "numpy", "sklearn", "lightgbm", "xgboost", "duckdb")
