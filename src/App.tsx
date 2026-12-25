@@ -172,182 +172,205 @@ export default function App() {
 
   return (
     <div style={{ maxWidth: 640, margin: '40px auto', fontFamily: 'sans-serif', lineHeight: 1.6 }}>
-      <h1>MAARS 데모</h1>
-      <p style={{ color: '#666' }}>
-        실제 SQLite 백엔드(Fastify + 서비스 계층, JWT 인증)와 연동된 최소 데모입니다.
-      </p>
+      <header>
+        <h1>MAARS 데모</h1>
+        <p style={{ color: '#666' }}>
+          실제 SQLite 백엔드(Fastify + 서비스 계층, JWT 인증)와 연동된 최소 데모입니다.
+        </p>
+      </header>
 
-      <section style={{ marginBottom: 32, padding: 16, border: '1px solid #ddd', borderRadius: 8 }}>
-        <h2>1. 회원가입 / 로그인</h2>
-        {user ? (
-          <p>
-            ✅ 로그인됨: <strong>{user.name}</strong> ({user.email}) — 신용등급{' '}
-            {user.creditProfile.grade ?? '-'}{' '}
-            <button type="button" onClick={handleLogout}>
-              로그아웃
-            </button>
-          </p>
-        ) : (
-          <>
-            <form onSubmit={handleRegister}>
-              <div>
-                <label>
-                  이메일 <input value={email} onChange={(e) => setEmail(e.target.value)} />
-                </label>
-              </div>
-              <div>
-                <label>
-                  비밀번호{' '}
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </label>
-              </div>
-              <div>
-                <label>
-                  이름 <input value={name} onChange={(e) => setName(e.target.value)} />
-                </label>
-              </div>
-              <div>
-                <label>
-                  신용점수{' '}
-                  <input
-                    type="number"
-                    value={creditScore}
-                    onChange={(e) => setCreditScore(Number(e.target.value))}
-                  />
-                </label>
-              </div>
-              <button type="submit">회원가입 (자동 로그인)</button>
-              <button type="button" onClick={handleLogin} style={{ marginLeft: 8 }}>
-                이미 계정이 있다면 로그인
+      <nav aria-label="페이지 내 이동" style={{ display: 'flex', gap: 12, marginBottom: 16 }}>
+        <a href="#account">계정</a>
+        <a href="#loan">대출</a>
+        <a href="#portfolio">포트폴리오</a>
+        <a href="#transactions">거래</a>
+      </nav>
+
+      <main>
+        <section
+          id="account"
+          style={{ marginBottom: 32, padding: 16, border: '1px solid #ddd', borderRadius: 8 }}
+        >
+          <h2>1. 회원가입 / 로그인</h2>
+          {user ? (
+            <p>
+              ✅ 로그인됨: <strong>{user.name}</strong> ({user.email}) — 신용등급{' '}
+              {user.creditProfile.grade ?? '-'}{' '}
+              <button type="button" onClick={handleLogout}>
+                로그아웃
               </button>
-            </form>
-            {authError && <p style={{ color: 'crimson' }}>{authError}</p>}
-          </>
-        )}
-      </section>
+            </p>
+          ) : (
+            <>
+              <form onSubmit={handleRegister}>
+                <div>
+                  <label>
+                    이메일 <input value={email} onChange={(e) => setEmail(e.target.value)} />
+                  </label>
+                </div>
+                <div>
+                  <label>
+                    비밀번호{' '}
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </label>
+                </div>
+                <div>
+                  <label>
+                    이름 <input value={name} onChange={(e) => setName(e.target.value)} />
+                  </label>
+                </div>
+                <div>
+                  <label>
+                    신용점수{' '}
+                    <input
+                      type="number"
+                      value={creditScore}
+                      onChange={(e) => setCreditScore(Number(e.target.value))}
+                    />
+                  </label>
+                </div>
+                <button type="submit">회원가입 (자동 로그인)</button>
+                <button type="button" onClick={handleLogin} style={{ marginLeft: 8 }}>
+                  이미 계정이 있다면 로그인
+                </button>
+              </form>
+              {authError && <p style={{ color: 'crimson' }}>{authError}</p>}
+            </>
+          )}
+        </section>
 
-      <section style={{ marginBottom: 32, padding: 16, border: '1px solid #ddd', borderRadius: 8 }}>
-        <h2>2. 대출 신청</h2>
-        <form onSubmit={handleApplyLoan}>
-          <div>
-            <label>
-              대출금액{' '}
-              <input
-                type="number"
-                value={loanAmount}
-                onChange={(e) => setLoanAmount(Number(e.target.value))}
-              />
-            </label>
-          </div>
-          <div>
-            <label>
-              금리(%){' '}
-              <input
-                type="number"
-                step="0.1"
-                value={interestRate}
-                onChange={(e) => setInterestRate(Number(e.target.value))}
-              />
-            </label>
-          </div>
-          <div>
-            <label>
-              기간(개월){' '}
-              <input
-                type="number"
-                value={termMonths}
-                onChange={(e) => setTermMonths(Number(e.target.value))}
-              />
-            </label>
-          </div>
-          <button type="submit" disabled={!user}>
-            신청
-          </button>
-        </form>
-        {loanError && <p style={{ color: 'crimson' }}>{loanError}</p>}
-      </section>
+        <section
+          id="loan"
+          style={{ marginBottom: 32, padding: 16, border: '1px solid #ddd', borderRadius: 8 }}
+        >
+          <h2>2. 대출 신청</h2>
+          <form onSubmit={handleApplyLoan}>
+            <div>
+              <label>
+                대출금액{' '}
+                <input
+                  type="number"
+                  value={loanAmount}
+                  onChange={(e) => setLoanAmount(Number(e.target.value))}
+                />
+              </label>
+            </div>
+            <div>
+              <label>
+                금리(%){' '}
+                <input
+                  type="number"
+                  step="0.1"
+                  value={interestRate}
+                  onChange={(e) => setInterestRate(Number(e.target.value))}
+                />
+              </label>
+            </div>
+            <div>
+              <label>
+                기간(개월){' '}
+                <input
+                  type="number"
+                  value={termMonths}
+                  onChange={(e) => setTermMonths(Number(e.target.value))}
+                />
+              </label>
+            </div>
+            <button type="submit" disabled={!user}>
+              신청
+            </button>
+          </form>
+          {loanError && <p style={{ color: 'crimson' }}>{loanError}</p>}
+        </section>
 
-      <section style={{ padding: 16, border: '1px solid #ddd', borderRadius: 8 }}>
-        <h2>3. 대출 포트폴리오</h2>
-        <button type="button" onClick={() => user && refreshPortfolio(user.id)} disabled={!user}>
-          새로고침
-        </button>
-        {summary && (
-          <p>
-            총 {summary.loanCount}건 · 원금 합계 {summary.totalOriginalAmount.toLocaleString()}원 ·
-            잔액 합계 {summary.totalCurrentBalance.toLocaleString()}원
-          </p>
-        )}
-        <ul>
-          {portfolio.map((loan) => (
-            <li key={loan.id}>
-              {loan.productId}: 잔액 {loan.currentBalance.toLocaleString()}원 / 월상환액{' '}
-              {loan.monthlyPayment.toLocaleString()}원 ({loan.status})
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section style={{ marginTop: 32, padding: 16, border: '1px solid #ddd', borderRadius: 8 }}>
-        <h2>4. 거래 내역</h2>
-        <form onSubmit={handleRecordTransaction}>
-          <div>
-            <label>
-              유형{' '}
-              <select
-                value={txnType}
-                onChange={(e) => setTxnType(e.target.value as TransactionRecord['transactionType'])}
-              >
-                <option value="deposit">입금</option>
-                <option value="withdrawal">출금</option>
-              </select>
-            </label>
-          </div>
-          <div>
-            <label>
-              금액{' '}
-              <input
-                type="number"
-                value={txnAmount}
-                onChange={(e) => setTxnAmount(Number(e.target.value))}
-              />
-            </label>
-          </div>
-          <button type="submit" disabled={!user}>
-            기록
-          </button>
-          <button
-            type="button"
-            onClick={() => user && refreshTransactions(user.id)}
-            disabled={!user}
-            style={{ marginLeft: 8 }}
-          >
+        <section id="portfolio" style={{ padding: 16, border: '1px solid #ddd', borderRadius: 8 }}>
+          <h2>3. 대출 포트폴리오</h2>
+          <button type="button" onClick={() => user && refreshPortfolio(user.id)} disabled={!user}>
             새로고침
           </button>
-        </form>
-        {txnError && <p style={{ color: 'crimson' }}>{txnError}</p>}
-        <ul>
-          {transactions.map((txn) => (
-            <li key={txn.id}>
-              [{txn.occurredAt}] {txn.transactionType === 'deposit' ? '입금' : txn.transactionType}:{' '}
-              {txn.amount.toLocaleString()}원 ({txn.status})
-            </li>
-          ))}
-        </ul>
-      </section>
+          {summary && (
+            <p>
+              총 {summary.loanCount}건 · 원금 합계 {summary.totalOriginalAmount.toLocaleString()}원
+              · 잔액 합계 {summary.totalCurrentBalance.toLocaleString()}원
+            </p>
+          )}
+          <ul>
+            {portfolio.map((loan) => (
+              <li key={loan.id}>
+                {loan.productId}: 잔액 {loan.currentBalance.toLocaleString()}원 / 월상환액{' '}
+                {loan.monthlyPayment.toLocaleString()}원 ({loan.status})
+              </li>
+            ))}
+          </ul>
+        </section>
 
-      {user && (
-        <NotificationBell
-          notifications={notifications}
-          unreadCount={unreadCount}
-          status={streamStatus}
-          onMarkRead={(id) => void markRead(id)}
-        />
-      )}
+        <section
+          id="transactions"
+          style={{ marginTop: 32, padding: 16, border: '1px solid #ddd', borderRadius: 8 }}
+        >
+          <h2>4. 거래 내역</h2>
+          <form onSubmit={handleRecordTransaction}>
+            <div>
+              <label>
+                유형{' '}
+                <select
+                  value={txnType}
+                  onChange={(e) =>
+                    setTxnType(e.target.value as TransactionRecord['transactionType'])
+                  }
+                >
+                  <option value="deposit">입금</option>
+                  <option value="withdrawal">출금</option>
+                </select>
+              </label>
+            </div>
+            <div>
+              <label>
+                금액{' '}
+                <input
+                  type="number"
+                  value={txnAmount}
+                  onChange={(e) => setTxnAmount(Number(e.target.value))}
+                />
+              </label>
+            </div>
+            <button type="submit" disabled={!user}>
+              기록
+            </button>
+            <button
+              type="button"
+              onClick={() => user && refreshTransactions(user.id)}
+              disabled={!user}
+              style={{ marginLeft: 8 }}
+            >
+              새로고침
+            </button>
+          </form>
+          {txnError && <p style={{ color: 'crimson' }}>{txnError}</p>}
+          <ul>
+            {transactions.map((txn) => (
+              <li key={txn.id}>
+                [{txn.occurredAt}]{' '}
+                {txn.transactionType === 'deposit' ? '입금' : txn.transactionType}:{' '}
+                {txn.amount.toLocaleString()}원 ({txn.status})
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {user && (
+          <NotificationBell
+            notifications={notifications}
+            unreadCount={unreadCount}
+            status={streamStatus}
+            onMarkRead={(id) => void markRead(id)}
+          />
+        )}
+      </main>
     </div>
   );
 }
