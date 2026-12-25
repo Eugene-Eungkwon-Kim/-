@@ -1,0 +1,44 @@
+# 비밀값 검사 규칙. gitleaks 기본 규칙에 이 저장소가 쓰는 키 형식을 더한다 —
+# 기본 규칙만으로는 VWorld(UUID)·한국은행 키를 놓친다(.github/scripts/secret_scan_selftest.py).
+title = "maars-avm"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "vworld-uuid-key"
+description = "UUID 형식 API 키(VWorld)"
+regex = '''(?i)(?:vworld[a-z0-9_]*|[a-z0-9_]*key|[?&]key)["']?\s*[=:,]\s*["']?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})'''
+secretGroup = 1
+keywords = ["vworld", "key"]
+
+[[rules]]
+id = "bok-opinet-key"
+description = "한국은행·오피넷 API 키"
+regex = '''(?i)(?:bok|ecos|opinet)[a-z0-9_]*key["']?\s*[=:,]\s*["']?([a-z0-9]{10,40})\b'''
+secretGroup = 1
+entropy = 3.0
+keywords = ["bok", "ecos", "opinet"]
+
+[[rules]]
+id = "data-go-kr-key"
+description = "공공데이터포털 인증키"
+regex = '''(?i)(?:service_?key|molit[a-z0-9_]*key|data_?go_?v?_?kr[a-z0-9_]*|juso_key_general)["']?\s*[=:,]\s*["']?([0-9a-f]{64}|[a-z0-9+/%]{80,}(?:=|%3d){0,2})'''
+secretGroup = 1
+entropy = 3.0
+keywords = ["servicekey", "service_key", "molit", "data", "juso_key_general"]
+
+[[rules]]
+id = "juso-confirm-key"
+description = "주소정보누리집 승인키"
+regex = '''\b(devU01TX0F[a-zA-Z0-9]{10,}={0,2})'''
+secretGroup = 1
+keywords = ["devu01tx0f"]
+
+[[rules]]
+id = "juso-key"
+description = "주소정보누리집 키(이름에 JUSO 가 있는 값)"
+regex = '''(?i)juso[a-z0-9_]*(?:key|info|popup)[a-z0-9_]*["']?\s*[=:,]\s*["']?([a-z0-9+/]{30,}={0,2})'''
+secretGroup = 1
+entropy = 3.0
+keywords = ["juso"]
