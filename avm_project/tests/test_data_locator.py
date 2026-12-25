@@ -111,7 +111,7 @@ class TestScan:
         empty = tmp_path / "empty"
         empty.mkdir()
 
-        with pytest.raises(DataRootNotFoundError, match=re.escape(str(empty))):
+        with pytest.raises(DataRootNotFoundError, match=re.escape(empty.as_posix())):
             resolve_data_root(roots=[empty])
 
 
