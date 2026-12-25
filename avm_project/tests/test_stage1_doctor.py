@@ -1,5 +1,7 @@
 """stage1_doctor: 막는 원인을 정확히 가리키고, 데이터 값과 인증 정보를 출력하지 않는지."""
+import os
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -100,3 +102,46 @@ def test_main_exit_code_follows_blockers(monkeypatch, capsys):
     monkeypatch.setattr(doctor, "diagnose", lambda *_: (["진단: x"], ["x"]))
     assert doctor.main([]) == doctor.EXIT_BLOCKED
     assert "진단: x" in capsys.readouterr().out
+
+
+def test_runs_without_pandas_and_names_it(tmp_path):
+    """패키지가 없을 때가 진단이 가장 필요한 때다."""
+    script = Path(doctor.__file__)
+    code = ("import runpy, sys; sys.modules['pandas'] = None; "
+            f"sys.path.insert(0, {str(script.parent)!r}); sys.argv = ['x', '--data-root', {str(tmp_path)!r}]; "
+            f"runpy.run_path({str(script)!r}, run_name='__main__')")
+
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8",
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8", "HOME": str(tmp_path)}, timeout=120)
+
+    assert done.returncode == doctor.EXIT_BLOCKED, done.stderr
+    assert "없는 패키지: pandas" in done.stdout and "Traceback" not in done.stderr
+
+
+def test_many_csv_files_do_not_hide_the_database(root, monkeypatch):
+    real_walk = os.walk
+
+    def name_order(top):
+        for folder, dirs, names in real_walk(top):
+            dirs.sort()
+            yield folder, dirs, names
+
+    monkeypatch.setattr(doctor.os, "walk", name_order)
+    (root / "a_logs").mkdir()
+    for number in range(doctor.MAX_CSV_FILES + 5):
+        (root / "a_logs" / f"log_{number:03d}.csv").write_text("id,note\n1,x\n", encoding="utf-8")
+    _db(root / "z_db" / "rtms.db", "trades", ["price", "trade_date", "complex_id"])
+
+    lines, blockers = doctor.check_data(str(root))
+
+    assert blockers == []
+    assert f"CSV {doctor.MAX_CSV_FILES}개만 점검" in lines[0]
+
+
+def test_headerless_csv_never_prints_its_first_row(root):
+    (root / "memo.csv").write_text("12000,2025-01-03,서울 아파트 감정가 메모,010-0000-0000\n", encoding="utf-8")
+
+    output = "\n".join(doctor.check_data(str(root))[0])
+
+    assert "감정가" in output
+    assert not any(value in output for value in ("서울", "메모", "12000", "010-0000"))

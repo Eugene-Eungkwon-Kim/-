@@ -20,12 +20,11 @@ from typing import Iterator, Optional, Sequence
 
 from data_locator import resolve_data_root
 from exceptions import DataRootNotFoundError, DataValidationError
-from table_sources import detect_format, list_tables
 
 EXIT_OK, EXIT_BLOCKED = 0, 75
 PACKAGES = ("pandas", "numpy", "sklearn", "lightgbm", "xgboost", "duckdb")
-DATA_SUFFIXES = (".duckdb", ".db", ".sqlite", ".sqlite3", ".csv")
-MAX_FILES, MAX_CANDIDATES = 200, 8
+DB_SUFFIXES = (".duckdb", ".db", ".sqlite", ".sqlite3")
+MAX_CSV_FILES, MAX_CANDIDATES = 200, 8
 ROLES = {
     "가격": re.compile(r"price|amount|amt|거래금액|매매가|낙찰가|낙찰금액|감정가", re.I),
     "거래일": re.compile(r"date|ymd|계약일|거래일|deal_?(year|month|day)", re.I),
@@ -82,15 +81,17 @@ def check_git(repo: Path) -> tuple[list[str], list[str]]:
     return lines, [] if code == 0 else ["git 푸시 불가"]
 
 
-def data_files(root: Path) -> Iterator[Path]:
-    count = 0
+def data_files(root: Path) -> tuple[list[Path], int]:
+    """DB 는 전부, CSV 는 MAX_CSV_FILES 개까지. CSV 가 많아도 DB 가 밀려나지 않는다."""
+    databases, tables = [], []
     for folder, _, names in os.walk(root):
         for name in sorted(names):
-            if name.lower().endswith(DATA_SUFFIXES):
-                yield Path(folder) / name
-                count += 1
-                if count >= MAX_FILES:
-                    return
+            suffix = Path(name).suffix.lower()
+            if suffix in DB_SUFFIXES:
+                databases.append(Path(folder) / name)
+            elif suffix == ".csv":
+                tables.append(Path(folder) / name)
+    return databases + tables[:MAX_CSV_FILES], max(0, len(tables) - MAX_CSV_FILES)
 
 
 def _csv_header(path: Path) -> list[str]:
@@ -104,6 +105,9 @@ def _csv_header(path: Path) -> list[str]:
 
 
 def _tables(path: Path) -> list[tuple[str, list[str], Optional[int]]]:
+    # pandas 가 없어도 진단은 돌아야 하므로 여기서 불러온다.
+    from table_sources import detect_format, list_tables
+
     fmt = detect_format(path)
     if fmt:
         return [(info.name, info.columns, info.rows) for info in list_tables(path, fmt)]
@@ -112,10 +116,17 @@ def _tables(path: Path) -> list[tuple[str, list[str], Optional[int]]]:
     raise DataValidationError("알 수 없는 DB 형식")
 
 
-def scan(root: Path) -> tuple[list[Candidate], list[str], int]:
-    candidates, unreadable, total = [], [], 0
-    for path in data_files(root):
-        total += 1
+def safe_columns(path: Path, matched: dict[str, str]) -> dict[str, str]:
+    """CSV 첫 줄은 머리글이 아니라 데이터일 수 있어, 걸린 검색어만 남긴다."""
+    if path.suffix.lower() != ".csv":
+        return matched
+    return {role: ROLES[role].search(column).group(0) for role, column in matched.items()}
+
+
+def scan(root: Path) -> tuple[list[Candidate], list[str], int, int]:
+    candidates, unreadable = [], []
+    paths, skipped = data_files(root)
+    for path in paths:
         name = path.relative_to(root).as_posix()
         try:
             tables = _tables(path)
@@ -125,9 +136,9 @@ def scan(root: Path) -> tuple[list[Candidate], list[str], int]:
         for table, columns, rows in tables:
             matched = match_roles(columns)
             if "가격" in matched:
-                candidates.append(Candidate(name, table, rows, matched))
+                candidates.append(Candidate(name, table, rows, safe_columns(path, matched)))
     candidates.sort(key=lambda c: (not c.complete, c.auction_like, -(c.rows or 0)))
-    return candidates, unreadable, total
+    return candidates, unreadable, len(paths), skipped
 
 
 def check_data(explicit: Optional[str]) -> tuple[list[str], list[str]]:
@@ -135,8 +146,9 @@ def check_data(explicit: Optional[str]) -> tuple[list[str], list[str]]:
         root = resolve_data_root(explicit).root
     except DataRootNotFoundError as error:
         return [f"데이터 루트: 없음 — {str(error)[:200]}"], ["§6-1 데이터 루트를 찾지 못함"]
-    candidates, unreadable, total = scan(root)
-    lines = [f"데이터 루트: {root} (데이터 파일 {total}개, 가격 컬럼 있는 테이블 {len(candidates)}개)"]
+    candidates, unreadable, total, skipped = scan(root)
+    limit = f", CSV {MAX_CSV_FILES}개만 점검하고 {skipped}개 생략" if skipped else ""
+    lines = [f"데이터 루트: {root} (데이터 파일 {total}개{limit}, 가격 컬럼 있는 테이블 {len(candidates)}개)"]
     for c in candidates[:MAX_CANDIDATES]:
         tag = ("완전" if c.complete else "부족") + (", 경매계열" if c.auction_like else "")
         rows = "행 수 미상" if c.rows is None else f"{c.rows:,}행"
@@ -159,7 +171,8 @@ def diagnose(explicit: Optional[str], repo: Path, home: Path) -> tuple[list[str]
     missing = [name for name in PACKAGES if importlib.util.find_spec(name) is None]
     lines = [f"Python {sys.version.split()[0]} | 없는 패키지: {', '.join(missing) or '없음'}"]
     blockers = [f"패키지 없음: {', '.join(missing)}"] if missing else []
-    for part_lines, part_blockers in (check_git(repo), check_data(explicit)):
+    data = (["데이터 점검 건너뜀: pandas 설치 후 다시 실행"], []) if "pandas" in missing else check_data(explicit)
+    for part_lines, part_blockers in (check_git(repo), data):
         lines += part_lines
         blockers += part_blockers
     lines.append(check_journal(home))
