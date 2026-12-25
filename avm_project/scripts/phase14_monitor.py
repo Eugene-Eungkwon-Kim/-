@@ -86,6 +86,9 @@ def check_sla(summary_path: str, target_latency_ms: float = 5.0) -> int:
             summary = json.load(f)
 
         results = summary.get('models', {})
+        if not results:
+            print('❌ SLA: 측정할 모델이 없음')
+            return 1
         passed = 0
         failed = 0
 

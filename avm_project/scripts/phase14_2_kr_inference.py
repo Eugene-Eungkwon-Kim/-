@@ -12,14 +12,9 @@ FEATURE_ORDER is the training data's numeric columns minus leak patterns;
 tests/test_kr_feature_contract.py checks it against training, iOS and Android.
 """
 
-import json
-from pathlib import Path
 from typing import Dict, List
 
 import numpy as np
-
-CONFIG_DIR = Path(__file__).resolve().parent.parent / 'config'
-
 
 TRAINED_REGIONS = (
     'Seoul', 'Busan', 'Daegu', 'Incheon', 'Daejeon',
@@ -41,12 +36,33 @@ def load_contract() -> List[str]:
     return list(FEATURE_ORDER)
 
 
+# 값은 Android/iOS 앱과 같아야 한다 (tests/test_kr_feature_contract.py).
+# 설정 JSON 은 .gitignore(*.json) 때문에 저장소에 없어 코드에 둔다.
+MACRO_SNAPSHOT = {
+    'interest_rate': 0.035, 'gdp_growth': 0.022, 'inflation_rate': 0.028,
+    'economic_stress': 0.07, 'avg_ltv': 0.737646, 'avg_interest_rate': 0.042403,
+    'jeonse_ratio': 0.363643, 'ltv_impact': 0.368823, 'rate_impact': -0.084806,
+    'jeonse_adjustment': 0.400007, 'economic_stress_factor': -0.105,
+    'rate_sensitivity': -0.0,
+}
+
+# 지역: (위도, 경도, 브랜드 계수)
+REGION_META = {
+    'Seoul': (37.22849, 127.534287, 1.0),
+    'Busan': (37.301888, 127.646675, 1.04),
+    'Gyeonggi': (37.260923, 127.602947, 1.04),
+    'Daegu': (37.231418, 127.409407, 1.04),
+    'Incheon': (37.280423, 127.209532, 1.04),
+}
+
+
 def load_macro() -> Dict[str, float]:
-    return json.loads((CONFIG_DIR / 'kr_macro_snapshot.json').read_text())
+    return dict(MACRO_SNAPSHOT)
 
 
 def load_region_meta() -> Dict[str, Dict[str, float]]:
-    return json.loads((CONFIG_DIR / 'kr_region_meta.json').read_text())
+    return {name: {'latitude': lat, 'longitude': lon, 'brand_premium': brand}
+            for name, (lat, lon, brand) in REGION_META.items()}
 
 
 def age_depreciation(building_age: float) -> float:

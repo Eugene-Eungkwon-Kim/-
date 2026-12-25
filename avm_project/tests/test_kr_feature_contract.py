@@ -46,3 +46,19 @@ def test_vector_marks_only_the_requested_region(monkeypatch: pytest.MonkeyPatch)
 
     assert [n for n, v in feats.items() if n.startswith("region_") and v == 1.0] == ["region_Busan"]
     assert inference.build_feature_vector("Busan", 84.0, 2015).shape == (1, len(inference.load_contract()))
+
+
+def test_vector_builds_from_the_repository_alone() -> None:
+    """설정 JSON 은 저장소에 없다. 그래도 추론 입력은 만들어져야 한다."""
+    assert inference.build_feature_vector("Busan", 84.0, 2015).shape == (1, 32)
+
+
+@pytest.mark.parametrize("platform", sorted(MOBILE_SOURCES))
+def test_mobile_values_match_python(platform: str) -> None:
+    source = (ROOT / MOBILE_SOURCES[platform][0]).read_text(encoding="utf-8")
+    macro = dict(re.findall(r'"(\w+)"(?: to|:) (-?[\d.]+)', source))
+    regions = re.findall(r'"(\w+)"(?: to Meta|: )\(([\d.]+), ([\d.]+), ([\d.]+)\)', source)
+
+    assert {name: float(macro[name]) for name in inference.load_macro()} == inference.load_macro()
+    assert {name: {"latitude": float(lat), "longitude": float(lon), "brand_premium": float(brand)}
+            for name, lat, lon, brand in regions} == inference.load_region_meta()

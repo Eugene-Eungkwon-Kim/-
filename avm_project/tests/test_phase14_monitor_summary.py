@@ -38,6 +38,13 @@ def test_no_reports_is_a_failure_not_a_pass(tmp_path):
     assert code == 1 and summary["overall_status"] == "FAIL" and summary["models"] == {}
 
 
+def test_sla_with_no_models_fails(tmp_path):
+    path = tmp_path / "summary.json"
+    path.write_text(json.dumps({"models": {}}), encoding="utf-8")
+
+    assert check_sla(str(path), 5.0) == 1
+
+
 @pytest.mark.parametrize("latency, expected", [(0.67, 0), (12.0, 1), (None, 1)])
 def test_sla_uses_the_latency_the_converter_measured(tmp_path, latency, expected):
     validation = {} if latency is None else {"onnx_single_latency_ms": latency}
