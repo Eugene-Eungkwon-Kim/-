@@ -11,7 +11,7 @@
 
 ### 1.1 문제점
 - **API 키 노출**: 클라이언트(브라우저) JavaScript에서 카카오맵 API 키, VWorld API 키 직접 사용
-  - grep 결과: `api_key=50D9ECCF-3977-37F1-B323-4997BEAAE387` (VWorld) 노출
+  - grep 결과: `api_key=<VWORLD_API_KEY>` (VWorld) 노출
   - 카카오맵 키도 마찬가지로 HTML/JS에 임베드
 - **보안 리스크**: 악의적 사용자가 API 키를 탈취 → API 할당량 소진, 무단 위치 추적
 - **규제 위반**: 금융감시규정상 "고객정보 제3자 노출 금지" 범위에 포함 가능
@@ -205,7 +205,7 @@ components:
 #### 3.1.1 환경 변수 (.env)
 ```
 KAKAO_MAP_API_KEY=xxxxx
-VWORLD_API_KEY=50D9ECCF-3977-37F1-B323-4997BEAAE387
+VWORLD_API_KEY=<VWORLD_API_KEY>
 REDIS_URL=redis://localhost:6379
 JWT_SECRET=your-secret-key
 ```
