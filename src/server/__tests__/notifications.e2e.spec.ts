@@ -610,10 +610,9 @@ describe('알림 API와 SSE 스트림', () => {
    * 운영값(50분)으로는 테스트할 수 없다.
    */
   describe('스트림 재인증 (수명 만료)', () => {
-    beforeEach(async () => {
-      // 바깥 beforeEach가 만든 app을 짧은 수명으로 다시 만든다. listen()·
-      // issueTicketFor() 등 기존 헬퍼가 바깥 스코프의 app을 그대로 참조하므로
-      // 재선언 없이 그대로 쓸 수 있다.
+    // 바깥 beforeEach가 만든 app을 지정한 수명으로 다시 만든다. listen()·issueTicketFor()
+    // 등 기존 헬퍼가 바깥 스코프의 app을 참조하므로 그대로 쓸 수 있다.
+    async function rebuildWithLifetime(streamLifetimeMs: number): Promise<void> {
       await app.close();
       hub = new MemoryNotificationHub();
       streams = new MemoryStreamRegistry();
@@ -621,9 +620,11 @@ describe('알림 API와 SSE 스트림', () => {
         jwtSecret: 'test-secret',
         notificationHub: hub,
         streamRegistry: streams,
-        streamLifetimeMs: 200,
+        streamLifetimeMs,
       });
-    });
+    }
+
+    beforeEach(() => rebuildWithLifetime(200));
 
     it('수명이 지나면 reauth 프레임과 함께 끊기고, 새 티켓으로 다시 열 수 있다', async () => {
       const { userId, token } = await registerAndLogin('reauth@example.com');
@@ -656,6 +657,8 @@ describe('알림 API와 SSE 스트림', () => {
     });
 
     it('재인증 만료는 알림 전달을 방해하지 않는다 — 살아있는 동안은 정상 수신한다', async () => {
+      // 200ms 로는 느린 CI 에서 알림이 오기 전에 스트림이 만료된다. 살아 있는 동안을 보려면 넉넉해야 한다.
+      await rebuildWithLifetime(30_000);
       const { userId, token } = await registerAndLogin('reauth-live@example.com', 480);
       const port = await listen();
 
