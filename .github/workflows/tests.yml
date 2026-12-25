@@ -38,3 +38,18 @@ jobs:
           pip install pytest
       - name: 테스트
         run: python -m pytest tests/ -q
+
+  drive-audit-windows:
+    # C:/E: 를 다루는 Windows 전용 도구 — 경로·읽기 전용 속성 동작이 리눅스와 다르다
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pytest 만 설치
+        run: python -m pip install pytest
+      - name: 테스트
+        env:
+          PYTHONUTF8: "1"
+        run: python -m pytest tests/test_drive_audit.py tests/test_organize_c.py -q
