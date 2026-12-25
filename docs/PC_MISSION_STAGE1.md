@@ -59,6 +59,16 @@ python avm_project\scripts\stage1_doctor.py
 `F:\loan4u_avm_data`(phase7 스크립트가 쓰던 경로), 각 드라이브 바로 밑과 한 단계 아래 폴더.
 이 이름의 폴더가 여러 개면 **가장 최근 수정된 것**을 쓰고 보고서에 나머지를 적는다.
 
+### S1-2. 실거래 테이블이 없을 때 (경매·NPL 계열만 있으면)
+§6-1 로 멈추기 전에, PC 에 국토부 API 키(`DATAGOVKR_DECODING_KEY`, `avm_project\.env` 가능)가 있으면 직접 받는다.
+```powershell
+pip install requests python-dotenv
+python avm_project\scripts\collect_stage1_rtms.py --data-root <데이터 루트> --sgg 11680 11650 11710 11440 11170 --start 202201 --end <지난 달 YYYYMM>
+```
+산출물 `<데이터 루트>\rtms_stage1\` 의 Manifest 로 S6 을 실행한다(명령은 수집기가 마지막에 출력한다). S2~S5 는 건너뛴다.
+보고서에는 수집한 시군구·기간·건수와 "국토부 API 에서 새로 수집"을 적는다. 시군구와 기간은 위 값이 기본이며 검토자가 바꿀 수 있다.
+키가 없으면 그때 `BLOCKED(§6-1, API 키 없음)` 로 멈춘다.
+
 ### S2. 인벤토리
 - 루트 아래 데이터 파일(`.csv`, `.duckdb`, `.db`, `.sqlite`, `.parquet` 등)의 경로, 크기, 수정일을 나열한다.
 - 후보 마트: `loan4u_working_db\db\loan4u_rtms_comparable_mart.duckdb`(RTMS=국토부 실거래), `npl_avm.db`,
