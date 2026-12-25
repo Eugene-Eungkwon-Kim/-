@@ -55,6 +55,20 @@ def test_output_is_accepted_by_the_development_evaluation(tmp_path, monkeypatch)
     assert report["phase"] == "development" and report["models"]
 
 
+def test_district_is_a_feature_when_more_than_one_is_collected(tmp_path, capsys):
+    root = tmp_path / "loan4u_avm_data"
+    fetch = lambda sgg, year, month: [_record(year, month, 1, sgg_code=sgg)]
+    args = ["--data-root", str(root), "--sgg", "11680", "11650", "--start", "202301", "--end", "202301"]
+
+    assert collector.main(args, fetch=fetch) == 0
+
+    with (root / "rtms_stage1" / "trades.csv").open(encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    assert [(r["sgg_11680"], r["sgg_11650"]) for r in rows] == [("1", "0"), ("0", "1")]
+    assert "--features area floor build_year sgg_11680 sgg_11650 " in capsys.readouterr().out
+    assert collector.region_features(["11680"]) == []
+
+
 def test_rows_missing_a_feature_are_left_out():
     base = dict(year=2023, month=1, day=1)
     assert collector.to_row(_record(**base)) is not None

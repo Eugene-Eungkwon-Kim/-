@@ -80,12 +80,12 @@ def store_unit(path: Path, records: list, unit: str) -> bool:
     return False
 
 
-def write_csv(path: Path, rows: Iterable[dict]) -> int:
+def write_csv(path: Path, rows: Iterable[dict], fields: Sequence[str] = FIELDS) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(".partial")
     count = 0
     with partial.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, FIELDS)
+        writer = csv.DictWriter(handle, fields)
         writer.writeheader()
         for row in rows:
             writer.writerow(row)
@@ -130,21 +130,36 @@ def _read_units(raw: Path, sgg_codes: Sequence[str], periods: Sequence[tuple[int
                     yield from csv.DictReader(handle)
 
 
+def region_features(sgg_codes: Sequence[str]) -> list[str]:
+    """시군구 원-핫. 지역을 모르면 모델이 가격 차이를 설명하지 못한다. 한 곳이면 상수라 넣지 않는다."""
+    return [f"sgg_{code}" for code in sgg_codes] if len(sgg_codes) > 1 else []
+
+
+def _with_region(rows: Iterable[dict], regions: Sequence[str]) -> Iterable[dict]:
+    for row in rows:
+        code = row["complex_id"].split("|", 1)[0]
+        yield {**row, **{name: int(name == f"sgg_{code}") for name in regions}}
+
+
 def write_dataset(folder: Path, sgg_codes: Sequence[str], periods: Sequence[tuple[int, int]]) -> int:
-    count = write_csv(folder / "trades.csv", _read_units(folder / "raw", sgg_codes, periods))
+    regions = region_features(sgg_codes)
+    fields = (*FIELDS, *regions)
+    rows = _with_region(_read_units(folder / "raw", sgg_codes, periods), regions)
+    count = write_csv(folder / "trades.csv", rows, fields)
     manifest = {"schema": "avm.real-data.manifest.v1", "tables": [{
         "name": "trades", "path": "trades.csv", "encoding": "utf-8",
-        "columns": {name: name for name in FIELDS},
+        "columns": {name: name for name in fields},
         "dtypes": {"price": "numeric", "trade_date": "datetime", "area": "numeric",
-                   "floor": "numeric", "build_year": "numeric"},
+                   "floor": "numeric", "build_year": "numeric", **{name: "numeric" for name in regions}},
     }]}
     (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     return count
 
 
-def next_command(root: Path) -> str:
+def next_command(root: Path, sgg_codes: Sequence[str] = ()) -> str:
     """PowerShell 에 그대로 붙일 평가 명령. 경로에 공백이 있어도 되게 따옴표로 감싼다."""
     home = Path.home()
+    features = " ".join(["area", "floor", "build_year", *region_features(sgg_codes)])
     paths = {
         "--data-root": root,
         "--manifest": root / "rtms_stage1" / "manifest.json",
@@ -154,7 +169,7 @@ def next_command(root: Path) -> str:
     }
     quoted = " ".join(f'{flag} "{path}"' for flag, path in paths.items())
     return (f"python avm_project\\scripts\\real_data_eval.py {quoted} --table trades --target price "
-            "--time-col trade_date --key-cols complex_id --features area floor build_year --phase development")
+            f"--time-col trade_date --key-cols complex_id --features {features} --phase development")
 
 
 def parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
@@ -197,7 +212,7 @@ def main(argv: Optional[Sequence[str]] = None, fetch: Optional[Fetch] = None) ->
         if units:
             print(f"{kind} 오류로 건너뜀 {len(units)}단위: {', '.join(units[:6])} (다시 실행하면 이어받음)")
     if count:
-        print("다음 명령:\n" + next_command(root))
+        print("다음 명령:\n" + next_command(root, args.sgg))
     return EXIT_SCHEMA if failed["schema"] else EXIT_OK
 
 
