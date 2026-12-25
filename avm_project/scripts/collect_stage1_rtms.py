@@ -156,9 +156,10 @@ def write_dataset(folder: Path, sgg_codes: Sequence[str], periods: Sequence[tupl
     return count
 
 
-def next_command(root: Path, sgg_codes: Sequence[str]) -> str:
+def next_command(root: Path, sgg_codes: Sequence[str] = ()) -> str:
     """PowerShell 에 그대로 붙일 평가 명령. 경로에 공백이 있어도 되게 따옴표로 감싼다."""
     home = Path.home()
+    features = " ".join(["area", "floor", "build_year", *region_features(sgg_codes)])
     paths = {
         "--data-root": root,
         "--manifest": root / "rtms_stage1" / "manifest.json",
@@ -167,7 +168,6 @@ def next_command(root: Path, sgg_codes: Sequence[str]) -> str:
         "--out": home / "avm_work" / "eval_run1.json",
     }
     quoted = " ".join(f'{flag} "{path}"' for flag, path in paths.items())
-    features = " ".join(["area", "floor", "build_year", *region_features(sgg_codes)])
     return (f"python avm_project\\scripts\\real_data_eval.py {quoted} --table trades --target price "
             f"--time-col trade_date --key-cols complex_id --features {features} --phase development")
 

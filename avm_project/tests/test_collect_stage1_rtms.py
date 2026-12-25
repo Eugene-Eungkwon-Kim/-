@@ -172,7 +172,7 @@ def test_a_month_still_open_for_filing_is_fetched_again(tmp_path):
 def test_next_command_quotes_paths_with_spaces(tmp_path):
     root = tmp_path / "Eugene Kim" / "loan4u_avm_data"
 
-    command = collector.next_command(root, ["11680"])
+    command = collector.next_command(root)
 
     parts = shlex.split(command, posix=False)
     assert f'"{root}"' in parts and f'"{root / "rtms_stage1" / "manifest.json"}"' in command
