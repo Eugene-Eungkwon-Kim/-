@@ -6,6 +6,7 @@
 
 import importlib
 import logging
+import re
 import sys
 from pathlib import Path
 
@@ -26,6 +27,11 @@ def _make_root(base: Path, *, with_content: bool = True) -> Path:
     if with_content:
         (data_root / "placeholder.txt").write_text("x")
     return data_root
+
+
+def _expected_drive(scanned: Path) -> str:
+    # Windows 에서는 tmp 경로의 실제 드라이브(C:)가, 그 외에서는 흉내 낸 드라이브 폴더 이름이 나온다.
+    return scanned.drive.rstrip(":") or scanned.name
 
 
 class TestResolveDataRootPriority:
@@ -76,7 +82,7 @@ class TestScan:
 
         assert result.root == found
         assert result.source == "scan"
-        assert result.drive == "E"
+        assert result.drive == _expected_drive(drive_e)
 
     def test_multiple_candidates_pick_newest_and_warn(self, tmp_path, monkeypatch, caplog):
         monkeypatch.delenv("AVM_DATA_ROOT", raising=False)
@@ -105,7 +111,7 @@ class TestScan:
         empty = tmp_path / "empty"
         empty.mkdir()
 
-        with pytest.raises(DataRootNotFoundError, match=str(empty)):
+        with pytest.raises(DataRootNotFoundError, match=re.escape(empty.as_posix())):
             resolve_data_root(roots=[empty])
 
 
@@ -118,7 +124,7 @@ class TestNestedScan:
         result = resolve_data_root(roots=[drive_e])
 
         assert result.root == nested
-        assert result.drive == "E"
+        assert result.drive == _expected_drive(drive_e)
 
     def test_two_levels_below_is_not_scanned(self, tmp_path, monkeypatch):
         monkeypatch.delenv("AVM_DATA_ROOT", raising=False)

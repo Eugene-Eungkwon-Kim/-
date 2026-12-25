@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator, Sequence
 
+from console import tolerate_console_encoding
 from exceptions import DataValidationError
 from real_data_eval import MAPE_TARGET, R2_TARGET, gate
 
@@ -372,6 +373,7 @@ def exit_code(run: RunSummary) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    tolerate_console_encoding()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("reports", nargs="+", type=Path, help="eval_run*.json (실행 순서대로)")
     parser.add_argument("--out", type=Path, help="결과 표를 이 마크다운 파일에도 저장")
