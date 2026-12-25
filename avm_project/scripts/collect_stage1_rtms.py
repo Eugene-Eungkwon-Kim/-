@@ -33,6 +33,10 @@ KEY_ENV_VARS = ("DATAGOVKR_DECODING_KEY", "KOREA_API_KEY", "RTMS_SERVICE_KEY",
                 "DATA_GO_KR_SERVICE_KEY", "PUBLIC_DATA_SERVICE_KEY")
 FIELDS = ("price", "trade_date", "complex_id", "area", "floor", "build_year")
 PAUSE_SECONDS = 0.2
+# 계약 후 30일까지 신고가 들어온다. 그 달 + 2개월의 이 날 이후에 받은 파일만 다시 받지 않는다.
+SETTLED_DAY = 5
+# 이보다 많이 받았는데 특성이 전부 비면 우연이 아니라 응답 구조 변경으로 본다.
+MIN_RECORDS_FOR_SCHEMA_CHECK = 5
 Fetch = Callable[[str, int, int], list]
 log = logging.getLogger(__name__)
 
@@ -53,6 +57,27 @@ def to_row(record: Any) -> Optional[dict]:
         "complex_id": f"{record.sgg_code}|{record.address_dong}|{record.complex_name}",
         "area": record.exclusive_area, "floor": record.floor, "build_year": record.build_year,
     }
+
+
+def is_settled(path: Path, year: int, month: int) -> bool:
+    """신고 기한이 지난 뒤에 받은 파일인가."""
+    after = year * 12 + month - 1 + 2
+    settled_on = date(after // 12, after % 12 + 1, SETTLED_DAY)
+    return path.exists() and date.fromtimestamp(path.stat().st_mtime) >= settled_on
+
+
+def store_unit(path: Path, records: list, unit: str) -> bool:
+    """단위 하나를 저장한다. 빈 결과는 남기지 않아 다음 실행에서 다시 받는다."""
+    rows = [row for row in map(to_row, records) if row]
+    if rows:
+        write_csv(path, rows)
+    else:
+        path.unlink(missing_ok=True)
+    log.info("%s: %d건 (특성 결측 %d건 제외)", unit, len(rows), len(records) - len(rows))
+    if rows or len(records) < MIN_RECORDS_FOR_SCHEMA_CHECK:
+        return True
+    log.error("응답 구조 오류 %s: %d건 모두 평가 특성이 없음", unit, len(records))
+    return False
 
 
 def write_csv(path: Path, rows: Iterable[dict]) -> int:
@@ -76,7 +101,7 @@ def collect_units(fetch: Fetch, sgg_codes: Sequence[str], periods: Sequence[tupl
     for sgg in sgg_codes:
         for year, month in periods:
             unit = f"{sgg}_{year}{month:02d}"
-            if (raw / f"{unit}.csv").exists():
+            if is_settled(raw / f"{unit}.csv", year, month):
                 continue
             try:
                 records = fetch(sgg, year, month)
@@ -90,9 +115,8 @@ def collect_units(fetch: Fetch, sgg_codes: Sequence[str], periods: Sequence[tupl
                 log.error("응답 구조 오류 %s: %s", unit, error)
                 failed["schema"].append(unit)
                 continue
-            rows = [row for row in map(to_row, records) if row]
-            write_csv(raw / f"{unit}.csv", rows)
-            log.info("%s: %d건 (특성 결측 %d건 제외)", unit, len(rows), len(records) - len(rows))
+            if not store_unit(raw / f"{unit}.csv", records, unit):
+                failed["schema"].append(unit)
             time.sleep(pause)
     return failed
 
@@ -119,11 +143,18 @@ def write_dataset(folder: Path, sgg_codes: Sequence[str], periods: Sequence[tupl
 
 
 def next_command(root: Path) -> str:
-    folder, home = root / "rtms_stage1", Path.home()
-    return (f"python avm_project\\scripts\\real_data_eval.py --data-root {root} --manifest {folder / 'manifest.json'} "
-            "--table trades --target price --time-col trade_date --key-cols complex_id "
-            f"--features area floor build_year --phase development --study-dir {home / 'avm_work' / 'stage1-study'} "
-            f"--ledger {home / 'avm_custody' / 'stage1-ledger.jsonl'} --out {home / 'avm_work' / 'eval_run1.json'}")
+    """PowerShell 에 그대로 붙일 평가 명령. 경로에 공백이 있어도 되게 따옴표로 감싼다."""
+    home = Path.home()
+    paths = {
+        "--data-root": root,
+        "--manifest": root / "rtms_stage1" / "manifest.json",
+        "--study-dir": home / "avm_work" / "stage1-study",
+        "--ledger": home / "avm_custody" / "stage1-ledger.jsonl",
+        "--out": home / "avm_work" / "eval_run1.json",
+    }
+    quoted = " ".join(f'{flag} "{path}"' for flag, path in paths.items())
+    return (f"python avm_project\\scripts\\real_data_eval.py {quoted} --table trades --target price "
+            "--time-col trade_date --key-cols complex_id --features area floor build_year --phase development")
 
 
 def parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
@@ -152,7 +183,7 @@ def main(argv: Optional[Sequence[str]] = None, fetch: Optional[Fetch] = None) ->
         print(f"API 키가 없습니다: {', '.join(KEY_ENV_VARS)} 중 하나를 설정하세요")
         return EXIT_AUTH
     if (periods[-1]) >= (date.today().year, date.today().month):
-        print("주의: 이번 달 이후가 포함돼 신고가 덜 된 달이 섞입니다")
+        print("주의: 신고가 덜 끝난 달이 섞입니다. 그 달은 다음 실행에서 다시 받습니다")
     folder = root / "rtms_stage1"
     try:
         failed = collect_units(fetch or KoreaLandAPI(api_key=key).fetch_apt_transactions, args.sgg, periods,

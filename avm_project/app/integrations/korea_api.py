@@ -23,6 +23,7 @@ from typing import Optional
 
 import requests
 
+from app.integrations.http_client import SchemaFetchError
 from app.integrations.rtms_paging import fetch_all_pages, is_cancelled, parse_items
 
 logger = logging.getLogger(__name__)
@@ -171,7 +172,8 @@ class KoreaLandAPI:
         """XML 응답 파싱 → TransactionRecord 리스트"""
 
         records = []
-        for item in parse_items(xml_text):
+        items = [item for item in parse_items(xml_text) if not is_cancelled(item)]
+        for item in items:
             try:
                 rec = self._parse_item(item, sgg_code, property_type)
                 if rec:
@@ -180,6 +182,9 @@ class KoreaLandAPI:
                 logger.debug(f"item 파싱 오류: {e}")
                 continue
 
+        if items and not records:
+            # 태그 이름이 바뀌면 전건이 조용히 빠진다. 빈 달로 저장하지 않도록 올린다.
+            raise SchemaFetchError(f"거래 {len(items)}건을 하나도 해석하지 못함(응답 구조 변경 가능성)")
         return records
 
     def _parse_item(self, item: ET.Element, sgg_code: str,

@@ -1,6 +1,8 @@
 """collect_stage1_rtms: 평가기가 그대로 읽는 산출물, 이어받기, 오류 분류."""
 import csv
+import shlex
 import sys
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 import collect_stage1_rtms as collector
 import real_data_eval as ev
 from app.integrations.http_client import AuthFetchError, SchemaFetchError, TransientFetchError
-from app.integrations.korea_api import TransactionRecord
+from app.integrations.korea_api import KoreaLandAPI, TransactionRecord
 
 RNG = np.random.default_rng(11)
 
@@ -107,3 +109,56 @@ def test_missing_key_exits_2(tmp_path, monkeypatch):
     for name in collector.KEY_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
     assert _run(tmp_path / "loan4u_avm_data", None) == 2
+
+
+def _xml(area_tag: str, cancelled: str = "") -> str:
+    item = (f"<item><aptNm>A</aptNm><umdNm>B</umdNm><dealYear>2023</dealYear><dealMonth>1</dealMonth>"
+            f"<dealDay>2</dealDay><dealAmount>80,000</dealAmount><{area_tag}>84.9</{area_tag}>"
+            f"<floor>3</floor><buildYear>2005</buildYear><cdealType>{cancelled}</cdealType></item>")
+    return f"<response><header><resultCode>000</resultCode></header><body><items>{item}</items></body></response>"
+
+
+def test_items_that_cannot_be_parsed_are_a_schema_error():
+    api = KoreaLandAPI(api_key="k")
+
+    assert len(api._parse_xml(_xml("excluUseAr"), "11680", "아파트")) == 1
+    assert api._parse_xml(_xml("excluUseAr", cancelled="O"), "11680", "아파트") == []
+    with pytest.raises(SchemaFetchError):
+        api._parse_xml(_xml("renamedArea"), "11680", "아파트")
+
+
+def test_losing_a_feature_for_every_trade_is_reported_and_retried(tmp_path):
+    root = tmp_path / "loan4u_avm_data"
+
+    def no_build_year(sgg, year, month):
+        return [_record(year, month, day, build_year=None) for day in range(1, 29)]
+
+    assert _run(root, no_build_year, end="202301") == 3
+    assert _run(root, _fetch, end="202301") == 0
+    with (root / "rtms_stage1" / "trades.csv").open(encoding="utf-8") as handle:
+        assert len(list(csv.DictReader(handle))) == 28
+
+
+def test_a_month_still_open_for_filing_is_fetched_again(tmp_path):
+    today = date.today()
+    this_month = f"{today.year}{today.month:02d}"
+    root, size = tmp_path / "loan4u_avm_data", {"n": 4}
+
+    def growing(sgg, year, month):
+        return [_record(year, month, day) for day in range(1, size["n"] + 1)]
+
+    _run(root, growing, start=this_month, end=this_month)
+    size["n"] = 20
+    _run(root, growing, start=this_month, end=this_month)
+
+    with (root / "rtms_stage1" / "trades.csv").open(encoding="utf-8") as handle:
+        assert len(list(csv.DictReader(handle))) == 20
+
+
+def test_next_command_quotes_paths_with_spaces(tmp_path):
+    root = tmp_path / "Eugene Kim" / "loan4u_avm_data"
+
+    command = collector.next_command(root)
+
+    parts = shlex.split(command, posix=False)
+    assert f'"{root}"' in parts and f'"{root / "rtms_stage1" / "manifest.json"}"' in command
