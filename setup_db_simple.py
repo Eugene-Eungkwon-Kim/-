@@ -1,10 +1,22 @@
 #!/usr/bin/env python3
-"""VWorld SQLite 데이터베이스 초기화 (테이블만)"""
+"""VWorld SQLite 데이터베이스 초기화 (테이블만).
+
+경로는 avm_paths 에서 가져온다. 이 스크립트만 드라이브 문자를 직접 하드코딩하고 있어서,
+드라이브 문자가 바뀐 환경에서는 수집기들이 읽는 위치와 다른 곳에 DB 를 만들었다
+(수집기 8개는 모두 avm_paths 를 쓴다).
+"""
 
 import sqlite3
+import sys
 from pathlib import Path
 
-db_path = Path(r"D:\loan4u_avm_data\vworld_wfs_multi_layer\db\vworld_wfs_multi_layer.sqlite")
+# avm_paths 는 같은 폴더의 data_locator 를 임포트하므로 그 폴더를 경로에 넣는다.
+sys.path.insert(0, str(Path(__file__).resolve().parent / "avm_project" / "scripts"))
+
+from avm_paths import DB_PATH
+
+db_path = DB_PATH
+db_path.parent.mkdir(parents=True, exist_ok=True)
 
 conn = sqlite3.connect(db_path)
 cursor = conn.cursor()
