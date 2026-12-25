@@ -147,6 +147,32 @@ def test_headerless_csv_never_prints_its_first_row(root):
     assert not any(value in output for value in ("서울", "메모", "12000", "010-0000"))
 
 
+@pytest.fixture
+def no_keys(monkeypatch):
+    for name in doctor.KEY_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(doctor, "check_git", lambda _: ([], []))
+
+
+def test_missing_trade_table_is_not_a_blocker_when_collection_is_ready(root, tmp_path, no_keys):
+    _db(root / "npl_avm.db", "auction_results", ["낙찰금액", "sale_date", "address"])
+    env = tmp_path / "repo" / "avm_project" / ".env"
+    env.parent.mkdir(parents=True)
+    env.write_text("DATAGOVKR_DECODING_KEY=SECRET-KEY\n", encoding="utf-8")
+
+    lines, blockers = doctor.diagnose(str(root), tmp_path / "repo", tmp_path)
+
+    assert blockers == [] and any("직접 수집 가능" in line for line in lines)
+    assert "SECRET-KEY" not in "\n".join(lines)
+
+
+def test_missing_trade_table_without_a_key_names_what_to_add(root, tmp_path, no_keys):
+    _db(root / "npl_avm.db", "auction_results", ["낙찰금액", "sale_date", "address"])
+    blockers = doctor.diagnose(str(root), tmp_path, tmp_path)[1]
+
+    assert len(blockers) == 1 and "§6-1" in blockers[0] and "DATAGOVKR_DECODING_KEY" in blockers[0]
+
+
 def test_collector_raw_pieces_are_not_listed(root):
     """수집기의 월별 원본 조각은 trades.csv 로 합쳐지므로 후보도, 200개 한도 대상도 아니다."""
     header = "price,trade_date,complex_id\n1,2025-01-01,a\n"
