@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import type { Pool } from 'pg';
 import { initializeTestDatabase, cleanupTestDatabase } from '@db/__tests__/testDatabase';
-import { DuplicateEmailError, OptimisticLockError, UserNotFoundError, ValidationError } from '@repositories/errors';
+import {
+  DuplicateEmailError,
+  OptimisticLockError,
+  UserNotFoundError,
+  ValidationError,
+} from '@repositories/errors';
 import { LoanNotFoundError, OverpaymentError } from '@repositories/LoanRepository';
 import { mapErrorToCode, toServiceResult, toServiceResultAsync } from '@api/errorMapping';
 import { registerUser } from '@api/userService';
@@ -49,12 +54,23 @@ describe('errorMapping (Day 6 - Task 3: 응답 표준화 & 에러 처리, δ=144
     });
 
     it('[T-SVC-306] 공용 유틸 도입 후에도 Task1/2 서비스 동작에 회귀가 없다', async () => {
-      process.env.ENCRYPTION_KEY = 'de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0d';
+      process.env.ENCRYPTION_KEY =
+        'de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0d';
       const pool: Pool = await initializeTestDatabase();
       try {
-        const dup1 = await registerUser(pool, { email: 'regress@example.com', name: 'A', password: 'test-password-123', contact: { address: {} } });
+        const dup1 = await registerUser(pool, {
+          email: 'regress@example.com',
+          name: 'A',
+          password: 'test-password-123',
+          contact: { address: {} },
+        });
         expect(dup1.success).toBe(true);
-        const dup2 = await registerUser(pool, { email: 'regress@example.com', name: 'B', password: 'test-password-123', contact: { address: {} } });
+        const dup2 = await registerUser(pool, {
+          email: 'regress@example.com',
+          name: 'B',
+          password: 'test-password-123',
+          contact: { address: {} },
+        });
         expect(dup2.success).toBe(false);
         if (!dup2.success) expect(dup2.error.code).toBe('DUPLICATE_EMAIL');
 
@@ -64,7 +80,7 @@ describe('errorMapping (Day 6 - Task 3: 응답 표준화 & 에러 처리, δ=144
           originalAmount: 1000000,
           interestRate: 3.2,
           termMonths: 12,
-          startDate: '2026-01-01'
+          startDate: '2026-01-01',
         });
         expect(loanResult.success).toBe(false);
         if (!loanResult.success) expect(loanResult.error.code).toBe('USER_NOT_FOUND');

@@ -53,7 +53,7 @@ const notification = (id: string, readAt: string | null = null): client.Notifica
   threshold: 600,
   snapshotDate: '2026-01-01',
   readAt,
-  createdAt: '2026-01-01 00:00:00'
+  createdAt: '2026-01-01 00:00:00',
 });
 
 describe('useNotificationStream', () => {
@@ -194,7 +194,7 @@ describe('useNotificationStream', () => {
   it('티켓 발급이 실패해도 같은 백오프로 물러난다', async () => {
     vi.mocked(client.issueStreamTicket).mockResolvedValue({
       success: false,
-      error: { code: 'RATE_LIMITED', message: 'too many' }
+      error: { code: 'RATE_LIMITED', message: 'too many' },
     });
 
     const { result } = renderHook(() => useNotificationStream('u1', factory));
@@ -229,9 +229,12 @@ describe('useNotificationStream', () => {
   });
 
   it('userId가 바뀌면 이전 스트림을 닫고 새로 연다', async () => {
-    const { rerender } = renderHook(({ id }: { id: string }) => useNotificationStream(id, factory), {
-      initialProps: { id: 'u1' }
-    });
+    const { rerender } = renderHook(
+      ({ id }: { id: string }) => useNotificationStream(id, factory),
+      {
+        initialProps: { id: 'u1' },
+      },
+    );
     await flush();
 
     rerender({ id: 'u2' });
@@ -268,7 +271,9 @@ describe('useNotificationStream', () => {
     const { result } = renderHook(() => useNotificationStream('u1', factory));
     await flush();
 
-    await act(async () => FakeStream.instances[0].emit('revoked', JSON.stringify({ reason: 'session_ended' })));
+    await act(async () =>
+      FakeStream.instances[0].emit('revoked', JSON.stringify({ reason: 'session_ended' })),
+    );
 
     expect(result.current.status).toBe('stopped');
     expect(FakeStream.instances[0].closed).toBe(true);
@@ -287,7 +292,12 @@ describe('useNotificationStream', () => {
     await flush();
 
     const ticketsBefore = ticketCalls;
-    await act(async () => FakeStream.instances[0].emit('reauth', JSON.stringify({ reason: 'stream_lifetime_exceeded' })));
+    await act(async () =>
+      FakeStream.instances[0].emit(
+        'reauth',
+        JSON.stringify({ reason: 'stream_lifetime_exceeded' }),
+      ),
+    );
 
     // 실패가 아니므로 상태가 멈추지 않고 재연결을 향해 간다.
     expect(FakeStream.instances[0].closed).toBe(true);
@@ -308,7 +318,12 @@ describe('useNotificationStream', () => {
     renderHook(() => useNotificationStream('u1', factory));
     await flush();
 
-    await act(async () => FakeStream.instances[0].emit('reauth', JSON.stringify({ reason: 'stream_lifetime_exceeded' })));
+    await act(async () =>
+      FakeStream.instances[0].emit(
+        'reauth',
+        JSON.stringify({ reason: 'stream_lifetime_exceeded' }),
+      ),
+    );
     // teardown()의 close()가 이미 소켓을 닫았으므로, 뒤따르는 onerror는 실제
     // EventSource라면 발생하지 않는다. 가짜 스트림에서는 명시적으로 fail()을
     // 불러 이 경로를 흉내내고, 중복 재연결이 없는지 확인한다.
@@ -340,11 +355,14 @@ describe('useNotificationStream', () => {
 
   describe('markRead', () => {
     it('성공하면 읽음으로 바뀌고 미읽음 수가 준다', async () => {
-      vi.mocked(client.getNotifications).mockResolvedValue({ success: true, data: [notification('n1')] });
+      vi.mocked(client.getNotifications).mockResolvedValue({
+        success: true,
+        data: [notification('n1')],
+      });
       vi.mocked(client.getUnreadCount).mockResolvedValue({ success: true, data: { count: 1 } });
       vi.spyOn(client, 'markNotificationRead').mockResolvedValue({
         success: true,
-        data: notification('n1', '2026-01-02')
+        data: notification('n1', '2026-01-02'),
       });
 
       const { result } = renderHook(() => useNotificationStream('u1', factory));
@@ -359,11 +377,14 @@ describe('useNotificationStream', () => {
     });
 
     it('실패하면 낙관적 갱신을 되돌린다', async () => {
-      vi.mocked(client.getNotifications).mockResolvedValue({ success: true, data: [notification('n1')] });
+      vi.mocked(client.getNotifications).mockResolvedValue({
+        success: true,
+        data: [notification('n1')],
+      });
       vi.mocked(client.getUnreadCount).mockResolvedValue({ success: true, data: { count: 1 } });
       vi.spyOn(client, 'markNotificationRead').mockResolvedValue({
         success: false,
-        error: { code: 'INTERNAL_ERROR', message: 'nope' }
+        error: { code: 'INTERNAL_ERROR', message: 'nope' },
       });
 
       const { result } = renderHook(() => useNotificationStream('u1', factory));

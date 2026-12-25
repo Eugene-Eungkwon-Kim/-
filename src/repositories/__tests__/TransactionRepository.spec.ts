@@ -17,7 +17,7 @@ describe('TransactionRepository (Day 5 - Task 3: 거래 기록 & 감시 로깅, 
     const user = await users.register({
       email: 'txn@example.com',
       name: 'Transaction User',
-      financialSnapshot: { monthlyIncome: 5000000 }
+      financialSnapshot: { monthlyIncome: 5000000 },
     });
     userId = user.id;
   });
@@ -33,7 +33,7 @@ describe('TransactionRepository (Day 5 - Task 3: 거래 기록 & 감시 로깅, 
         transactionType: 'deposit',
         amount: 1000000,
         occurredAt: '2026-01-15',
-        description: '급여 입금'
+        description: '급여 입금',
       });
 
       expect(tx.status).toBe('completed');
@@ -51,7 +51,7 @@ describe('TransactionRepository (Day 5 - Task 3: 거래 기록 & 감시 로깅, 
         userId,
         transactionType: 'withdrawal',
         amount: 500000,
-        occurredAt: '2026-01-20'
+        occurredAt: '2026-01-20',
       });
 
       const auditEntries = await transactions.getAuditLog(tx.id);
@@ -68,7 +68,7 @@ describe('TransactionRepository (Day 5 - Task 3: 거래 기록 & 감시 로깅, 
         userId,
         transactionType: 'withdrawal',
         amount: 3000000,
-        occurredAt: '2026-02-01'
+        occurredAt: '2026-02-01',
       });
       expect(flagged.status).toBe('flagged');
 
@@ -77,13 +77,17 @@ describe('TransactionRepository (Day 5 - Task 3: 거래 기록 & 감시 로깅, 
         userId,
         transactionType: 'withdrawal',
         amount: 2000000,
-        occurredAt: '2026-02-05'
+        occurredAt: '2026-02-05',
       });
       expect(normal.status).toBe('completed');
 
       const profile = await users.getProfile(userId);
       if (profile) {
-        await users.updateProfile(userId, { financialSnapshot: { monthlyIncome: 1000000 } }, profile.metadata.version);
+        await users.updateProfile(
+          userId,
+          { financialSnapshot: { monthlyIncome: 1000000 } },
+          profile.metadata.version,
+        );
       }
 
       const rescanned = await transactions.rescanForAnomalies(userId);
@@ -93,23 +97,56 @@ describe('TransactionRepository (Day 5 - Task 3: 거래 기록 & 감시 로깅, 
     });
 
     it('[T-API-A16] 감시 로그 조회 & 필터', async () => {
-      const tx1 = await transactions.recordTransaction({ userId, transactionType: 'deposit', amount: 100000, occurredAt: '2026-01-01' });
-      const tx2 = await transactions.recordTransaction({ userId, transactionType: 'deposit', amount: 200000, occurredAt: '2026-03-01' });
+      const tx1 = await transactions.recordTransaction({
+        userId,
+        transactionType: 'deposit',
+        amount: 100000,
+        occurredAt: '2026-01-01',
+      });
+      const tx2 = await transactions.recordTransaction({
+        userId,
+        transactionType: 'deposit',
+        amount: 200000,
+        occurredAt: '2026-03-01',
+      });
 
       const onlyTx1 = await transactions.getAuditLog(tx1.id);
       expect(onlyTx1.length).toBe(1);
       expect(onlyTx1[0].entityId).toBe(tx1.id);
 
-      const janOnly = await transactions.getAuditLog(undefined, { from: '2026-01-01', to: '2026-01-31' });
+      const janOnly = await transactions.getAuditLog(undefined, {
+        from: '2026-01-01',
+        to: '2026-01-31',
+      });
       expect(janOnly.some((e) => e.entityId === tx1.id)).toBe(true);
       expect(janOnly.some((e) => e.entityId === tx2.id)).toBe(false);
     });
 
     it('[T-API-A17] 거래 요약', async () => {
-      await transactions.recordTransaction({ userId, transactionType: 'deposit', amount: 1000000, occurredAt: '2026-01-01' });
-      await transactions.recordTransaction({ userId, transactionType: 'deposit', amount: 500000, occurredAt: '2026-01-10' });
-      await transactions.recordTransaction({ userId, transactionType: 'withdrawal', amount: 300000, occurredAt: '2026-01-15' });
-      await transactions.recordTransaction({ userId, transactionType: 'withdrawal', amount: 4000000, occurredAt: '2026-01-20' }); // flagged (>50% of income)
+      await transactions.recordTransaction({
+        userId,
+        transactionType: 'deposit',
+        amount: 1000000,
+        occurredAt: '2026-01-01',
+      });
+      await transactions.recordTransaction({
+        userId,
+        transactionType: 'deposit',
+        amount: 500000,
+        occurredAt: '2026-01-10',
+      });
+      await transactions.recordTransaction({
+        userId,
+        transactionType: 'withdrawal',
+        amount: 300000,
+        occurredAt: '2026-01-15',
+      });
+      await transactions.recordTransaction({
+        userId,
+        transactionType: 'withdrawal',
+        amount: 4000000,
+        occurredAt: '2026-01-20',
+      }); // flagged (>50% of income)
 
       const summary = await transactions.getSummary(userId);
       expect(summary.transactionCount).toBe(4);
@@ -120,14 +157,29 @@ describe('TransactionRepository (Day 5 - Task 3: 거래 기록 & 감시 로깅, 
     });
 
     it('[T-API-A18] 시계열 분석 (월별 추이)', async () => {
-      await transactions.recordTransaction({ userId, transactionType: 'deposit', amount: 1000000, occurredAt: '2026-01-05' });
-      await transactions.recordTransaction({ userId, transactionType: 'deposit', amount: 500000, occurredAt: '2026-01-20' });
-      await transactions.recordTransaction({ userId, transactionType: 'deposit', amount: 700000, occurredAt: '2026-02-10' });
+      await transactions.recordTransaction({
+        userId,
+        transactionType: 'deposit',
+        amount: 1000000,
+        occurredAt: '2026-01-05',
+      });
+      await transactions.recordTransaction({
+        userId,
+        transactionType: 'deposit',
+        amount: 500000,
+        occurredAt: '2026-01-20',
+      });
+      await transactions.recordTransaction({
+        userId,
+        transactionType: 'deposit',
+        amount: 700000,
+        occurredAt: '2026-02-10',
+      });
 
       const trend = await transactions.getMonthlyTrend(userId);
       expect(trend).toEqual([
         { month: '2026-01', totalAmount: 1500000, transactionCount: 2 },
-        { month: '2026-02', totalAmount: 700000, transactionCount: 1 }
+        { month: '2026-02', totalAmount: 700000, transactionCount: 1 },
       ]);
     });
   });

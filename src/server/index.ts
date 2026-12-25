@@ -6,7 +6,7 @@ import { verifyEncryptionKeyAgainstDb } from '../utils/encryption';
 const PORT = Number(process.env.PORT ?? 3001);
 
 async function start() {
-  let serverEnv;
+  let serverEnv: ReturnType<typeof resolveServerEnv>;
   try {
     serverEnv = resolveServerEnv();
   } catch (error) {

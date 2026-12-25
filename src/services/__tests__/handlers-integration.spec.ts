@@ -51,7 +51,7 @@ async function assessCreditEndpoint(input: any): Promise<any> {
     maxLoanAmount: Math.round(adjustedMaxLoan),
     debtRatioPercent: Math.round(debtRatio * 100) / 100,
     recommendation,
-    grade
+    grade,
   };
 }
 
@@ -71,7 +71,7 @@ async function listLoanProductsEndpoint(input: any): Promise<any> {
         maxAmount: 500000000,
         minTerm: 120,
         maxTerm: 360,
-        popularityRank: 2
+        popularityRank: 2,
       },
       {
         id: 'standard-loan-1',
@@ -80,8 +80,8 @@ async function listLoanProductsEndpoint(input: any): Promise<any> {
         maxAmount: 300000000,
         minTerm: 60,
         maxTerm: 240,
-        popularityRank: 1
-      }
+        popularityRank: 1,
+      },
     ];
   } else if (creditScore >= 700) {
     allProducts = [
@@ -92,8 +92,8 @@ async function listLoanProductsEndpoint(input: any): Promise<any> {
         maxAmount: 300000000,
         minTerm: 60,
         maxTerm: 240,
-        popularityRank: 1
-      }
+        popularityRank: 1,
+      },
     ];
   } else if (creditScore >= 650) {
     allProducts = [
@@ -104,14 +104,14 @@ async function listLoanProductsEndpoint(input: any): Promise<any> {
         maxAmount: 150000000,
         minTerm: 36,
         maxTerm: 180,
-        popularityRank: 3
-      }
+        popularityRank: 3,
+      },
     ];
   } else {
     throw new Error('No products available');
   }
 
-  let sortedProducts = [...allProducts];
+  const sortedProducts = [...allProducts];
   if (sortBy === 'rate') {
     sortedProducts.sort((a, b) => a.rate - b.rate);
   }
@@ -120,7 +120,7 @@ async function listLoanProductsEndpoint(input: any): Promise<any> {
     ...product,
     eligibilityScore: Math.round((creditScore / 10 + (5 - index)) * 10) / 10,
     monthlyPaymentEstimate: Math.round((product.maxAmount * 0.01) / 12),
-    competitorCount: Math.max(1, 5 - sortedProducts.length)
+    competitorCount: Math.max(1, 5 - sortedProducts.length),
   }));
 
   const total = productsWithScore.length;
@@ -128,7 +128,7 @@ async function listLoanProductsEndpoint(input: any): Promise<any> {
 
   return {
     products: paginatedProducts,
-    pagination: { total, limit, offset, hasMore: offset + limit < total }
+    pagination: { total, limit, offset, hasMore: offset + limit < total },
   };
 }
 
@@ -138,12 +138,12 @@ async function calculateLoanAdvancedEndpoint(input: any): Promise<any> {
   const actualPrincipal = Math.max(0, input.principal - downPayment);
 
   const periodsPerYear = frequency === 'monthly' ? 12 : frequency === 'quarterly' ? 4 : 1;
-  const periodicRate = (input.rate / 100) / periodsPerYear;
+  const periodicRate = input.rate / 100 / periodsPerYear;
   const totalPeriods = Math.round((input.term * 12) / (12 / periodsPerYear));
 
-  const periodicPayment = actualPrincipal *
-    (periodicRate * Math.pow(1 + periodicRate, totalPeriods)) /
-    (Math.pow(1 + periodicRate, totalPeriods) - 1);
+  const periodicPayment =
+    (actualPrincipal * (periodicRate * (1 + periodicRate) ** totalPeriods)) /
+    ((1 + periodicRate) ** totalPeriods - 1);
 
   return {
     monthlyPayment: frequency === 'monthly' ? Math.round(periodicPayment) : undefined,
@@ -153,7 +153,7 @@ async function calculateLoanAdvancedEndpoint(input: any): Promise<any> {
     totalPayment: Math.round(periodicPayment * totalPeriods),
     totalInterest: Math.round(periodicPayment * totalPeriods - actualPrincipal),
     actualPrincipal,
-    frequency
+    frequency,
   };
 }
 
@@ -183,16 +183,14 @@ async function validateDocumentsEndpoint(input: any): Promise<any> {
 }
 
 describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
-
   describe('[T-INT-201] 우수 신용도 고객 (Grade A) - 완전 프로세스', () => {
-
     it('should complete full loan process for excellent credit customer', async () => {
       // Step 1: 신용도 평가
       const creditAssess = await assessCreditEndpoint({
         income: 80000000,
         debt: 20000000,
         creditScore: 850,
-        assets: 1000000000
+        assets: 1000000000,
       });
 
       expect(creditAssess.approved).toBe(true);
@@ -201,7 +199,7 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
 
       // Step 2: 상품 조회
       const products = await listLoanProductsEndpoint({
-        creditScore: creditAssess.score
+        creditScore: creditAssess.score,
       });
 
       expect(products.products.length).toBeGreaterThan(0);
@@ -214,7 +212,7 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
         principal: loanAmount,
         rate: selectedProduct.rate,
         term: 240,
-        frequency: 'monthly'
+        frequency: 'monthly',
       });
 
       expect(calculation.monthlyPayment).toBeGreaterThan(0);
@@ -225,8 +223,8 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
       const docValidation = await validateDocumentsEndpoint({
         files: [
           { name: 'contract.pdf', type: 'application/pdf', size: 2 * 1024 * 1024 },
-          { name: 'photo.jpeg', type: 'image/jpeg', size: 1 * 1024 * 1024 }
-        ]
+          { name: 'photo.jpeg', type: 'image/jpeg', size: 1 * 1024 * 1024 },
+        ],
       });
 
       expect(docValidation.allValid).toBe(true);
@@ -241,7 +239,7 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
         interestRate: selectedProduct.rate,
         loanAmount,
         monthlyPayment: calculation.monthlyPayment,
-        documentsValid: docValidation.allValid
+        documentsValid: docValidation.allValid,
       };
 
       expect(summary.approved).toBe(true);
@@ -251,14 +249,13 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
   });
 
   describe('[T-INT-202] 중간 신용도 고객 (Grade B) - 조건부 승인', () => {
-
     it('should handle fair credit customer with conditional approval', async () => {
       // Step 1: 신용도 평가
       const creditAssess = await assessCreditEndpoint({
         income: 50000000,
         debt: 40000000,
         creditScore: 720,
-        assets: 300000000
+        assets: 300000000,
       });
 
       expect(creditAssess.approved).toBe(true);
@@ -269,7 +266,7 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
       // Step 2: 상품 조회
       const products = await listLoanProductsEndpoint({
         creditScore: creditAssess.score,
-        sortBy: 'rate'
+        sortBy: 'rate',
       });
 
       expect(products.products.length).toBeGreaterThan(0);
@@ -283,7 +280,7 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
         rate: selectedProduct.rate,
         term: 180,
         downPayment: downPayment,
-        frequency: 'quarterly'
+        frequency: 'quarterly',
       });
 
       expect(calculation.actualPrincipal).toBe(200000000 - downPayment);
@@ -294,8 +291,8 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
         files: [
           { name: 'contract.pdf', type: 'application/pdf', size: 3 * 1024 * 1024 },
           { name: 'income_proof.jpeg', type: 'image/jpeg', size: 2 * 1024 * 1024 },
-          { name: 'asset_proof.png', type: 'image/png', size: 1 * 1024 * 1024 }
-        ]
+          { name: 'asset_proof.png', type: 'image/png', size: 1 * 1024 * 1024 },
+        ],
       });
 
       expect(docValidation.allValid).toBe(true);
@@ -308,7 +305,7 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
         downPayment: downPayment,
         monthlyPayment: calculation.quarterlyPayment,
         docsRequired: 3,
-        docsValid: docValidation.allValid
+        docsValid: docValidation.allValid,
       };
 
       expect(summary.approved).toBe(true);
@@ -317,14 +314,13 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
   });
 
   describe('[T-INT-203] 저신용도 고객 (Grade C/D) - 제한된 옵션', () => {
-
     it('should provide limited options for poor credit customer', async () => {
       // Step 1: 신용도 평가 - Grade C
       const creditAssess = await assessCreditEndpoint({
         income: 30000000,
         debt: 60000000,
         creditScore: 670,
-        assets: 100000000
+        assets: 100000000,
       });
 
       expect(creditAssess.grade).toBe('C');
@@ -332,7 +328,7 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
 
       // Step 2: 상품 조회 - 제한된 상품
       const products = await listLoanProductsEndpoint({
-        creditScore: creditAssess.score
+        creditScore: creditAssess.score,
       });
 
       expect(products.products.length).toBeGreaterThan(0);
@@ -346,7 +342,7 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
         principal: maxLoan,
         rate: selectedProduct.rate,
         term: 120,
-        frequency: 'monthly'
+        frequency: 'monthly',
       });
 
       expect(calculation.monthlyPayment).toBeGreaterThan(0);
@@ -354,9 +350,7 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
 
       // Step 4: 서류 검증 - 엄격한 요구
       const docValidation = await validateDocumentsEndpoint({
-        files: [
-          { name: 'contract.pdf', type: 'application/pdf', size: 2 * 1024 * 1024 }
-        ]
+        files: [{ name: 'contract.pdf', type: 'application/pdf', size: 2 * 1024 * 1024 }],
       });
 
       expect(docValidation.allValid).toBe(true);
@@ -369,7 +363,7 @@ describe('MSW Handlers: Integration Scenarios (Task 5)', () => {
         selectedProduct: selectedProduct.name,
         rate: selectedProduct.rate,
         monthlyPayment: calculation.monthlyPayment,
-        docsValid: docValidation.allValid
+        docsValid: docValidation.allValid,
       };
 
       expect(summary.grade).toBe('C');

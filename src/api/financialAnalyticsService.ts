@@ -5,17 +5,19 @@ import { UserNotFoundError } from '../repositories/errors';
 import { simulateCreditScore } from '../services/creditSimulation';
 import { assessRisk } from '../services/riskAssessment';
 import { analyzeFinancials } from '../services/financialAnalysis';
-import { PerformanceComparison, TrendAnalysis, TrendMetric } from '../types/financialSnapshot';
+import type { PerformanceComparison, TrendAnalysis, TrendMetric } from '../types/financialSnapshot';
 import type { NotificationHub } from '../notifications/notificationHub';
 import { evaluateAndPublishAlerts } from './alertTriggerService';
-import { ServiceResult, toServiceResultAsync } from './errorMapping';
+import { type ServiceResult, toServiceResultAsync } from './errorMapping';
 
 export interface CreditSimulationRequest {
   scenario: 'ideal' | 'normal' | 'risky' | 'crisis';
   duration?: number;
 }
 
-function toEmploymentStability(status: 'employed' | 'self-employed' | 'unemployed' | null): 'stable' | 'moderate' | 'unstable' {
+function toEmploymentStability(
+  status: 'employed' | 'self-employed' | 'unemployed' | null,
+): 'stable' | 'moderate' | 'unstable' {
   if (status === 'employed') return 'stable';
   if (status === 'self-employed') return 'moderate';
   if (status === 'unemployed') return 'unstable';
@@ -25,7 +27,7 @@ function toEmploymentStability(status: 'employed' | 'self-employed' | 'unemploye
 export async function runCreditSimulation(
   pool: Pool,
   userId: string,
-  request: CreditSimulationRequest
+  request: CreditSimulationRequest,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Promise<ServiceResult<any>> {
   return toServiceResultAsync(async () => {
@@ -35,7 +37,7 @@ export async function runCreditSimulation(
     return simulateCreditScore({
       userId,
       currentScore: profile.creditProfile.score ?? 700,
-      scenarios: { scenario: request.scenario, duration: request.duration ?? 12 }
+      scenarios: { scenario: request.scenario, duration: request.duration ?? 12 },
     });
   });
 }
@@ -48,7 +50,11 @@ export async function runCreditSimulation(
  * fire-and-forget은 쓰지 않는다: 테스트에서 경합이 생기고 미처리 거부가 다른
  * 테스트를 오염시킨다.
  */
-async function publishAlertsQuietly(pool: Pool, userId: string, hub?: NotificationHub): Promise<void> {
+async function publishAlertsQuietly(
+  pool: Pool,
+  userId: string,
+  hub?: NotificationHub,
+): Promise<void> {
   if (!hub) return;
   try {
     await evaluateAndPublishAlerts(pool, userId, hub);
@@ -62,7 +68,7 @@ export async function runRiskAssessment(
   pool: Pool,
   userId: string,
   snapshotDate: string,
-  hub?: NotificationHub
+  hub?: NotificationHub,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Promise<ServiceResult<any>> {
   return toServiceResultAsync(async () => {
@@ -80,7 +86,7 @@ export async function runRiskAssessment(
       income,
       debt,
       savingsRate: profile.financialSnapshot.savingsRate ?? 15,
-      employmentStability: toEmploymentStability(profile.employment.status)
+      employmentStability: toEmploymentStability(profile.employment.status),
     });
 
     const debtToIncomeRatio = income > 0 ? debt / (income * 12) : 0;
@@ -98,7 +104,7 @@ export async function runRiskAssessment(
       monthlySurplus: income,
       riskScore: result.riskScore,
       riskLevel: result.overallRiskLevel,
-      probabilityOfDefault: result.probabilityOfDefault
+      probabilityOfDefault: result.probabilityOfDefault,
     });
 
     await publishAlertsQuietly(pool, userId, hub);
@@ -111,7 +117,7 @@ export async function runFinancialAnalysis(
   pool: Pool,
   userId: string,
   snapshotDate: string,
-  hub?: NotificationHub
+  hub?: NotificationHub,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Promise<ServiceResult<any>> {
   return toServiceResultAsync(async () => {
@@ -123,7 +129,7 @@ export async function runFinancialAnalysis(
       monthlyIncome: profile.financialSnapshot.monthlyIncome ?? undefined,
       monthlyExpenses: profile.financialSnapshot.monthlyExpenses ?? undefined,
       totalDebt: profile.financialSnapshot.totalDebt ?? undefined,
-      totalAssets: profile.financialSnapshot.totalAssets ?? undefined
+      totalAssets: profile.financialSnapshot.totalAssets ?? undefined,
     });
 
     const snapshotRepo = new FinancialSnapshotRepository(pool);
@@ -141,7 +147,7 @@ export async function runFinancialAnalysis(
       monthlySurplus: result.currentStatus.monthlySurplus,
       riskScore: latestExisting?.riskScore ?? 0,
       riskLevel: latestExisting?.riskLevel ?? 'unknown',
-      probabilityOfDefault: latestExisting?.probabilityOfDefault ?? 0
+      probabilityOfDefault: latestExisting?.probabilityOfDefault ?? 0,
     });
 
     await publishAlertsQuietly(pool, userId, hub);
@@ -150,8 +156,14 @@ export async function runFinancialAnalysis(
   });
 }
 
-export async function getSnapshotTrend(pool: Pool, userId: string, metric: TrendMetric): Promise<ServiceResult<TrendAnalysis>> {
-  return toServiceResultAsync(async () => new FinancialSnapshotRepository(pool).getTrend(userId, metric));
+export async function getSnapshotTrend(
+  pool: Pool,
+  userId: string,
+  metric: TrendMetric,
+): Promise<ServiceResult<TrendAnalysis>> {
+  return toServiceResultAsync(async () =>
+    new FinancialSnapshotRepository(pool).getTrend(userId, metric),
+  );
 }
 
 /** 두 시점 스냅샷의 지표별 변화 비교 (Phase 15 - Section 3, A-2) */
@@ -159,9 +171,9 @@ export async function compareSnapshotPerformance(
   pool: Pool,
   userId: string,
   fromDate: string,
-  toDate: string
+  toDate: string,
 ): Promise<ServiceResult<PerformanceComparison[]>> {
   return toServiceResultAsync(async () =>
-    new FinancialSnapshotRepository(pool).comparePerformance(userId, fromDate, toDate)
+    new FinancialSnapshotRepository(pool).comparePerformance(userId, fromDate, toDate),
   );
 }

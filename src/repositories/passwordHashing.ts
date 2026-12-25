@@ -58,7 +58,7 @@ class PasswordHashingPool {
   private dispatch(
     action: 'hash' | 'compare',
     password: string,
-    saltRoundsOrHash: string | number
+    saltRoundsOrHash: string | number,
   ): Promise<string | boolean> {
     this.ensureWorkers();
     const id = this.nextId++;

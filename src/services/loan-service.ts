@@ -3,7 +3,7 @@
  * D09: 금융로직 단위테스트
  */
 
-import { LoanProduct, LoanFilter } from '../types/loan';
+import type { LoanProduct, LoanFilter } from '../types/loan';
 
 // Mock 데이터 (실제로는 API에서 가져옴)
 const mockProducts: LoanProduct[] = [
@@ -16,7 +16,7 @@ const mockProducts: LoanProduct[] = [
     maxAmount: 500000000,
     term: [120, 240],
     propertyTypes: ['아파트', '오피스텔'],
-    requirements: { minIncome: 30000000, maxDebtRatio: 0.3 }
+    requirements: { minIncome: 30000000, maxDebtRatio: 0.3 },
   },
   {
     id: 'standard-loan-1',
@@ -27,7 +27,7 @@ const mockProducts: LoanProduct[] = [
     maxAmount: 300000000,
     term: [120, 180, 240],
     propertyTypes: ['아파트', '원룸', '오피스텔'],
-    requirements: { minIncome: 15000000, maxDebtRatio: 0.5 }
+    requirements: { minIncome: 15000000, maxDebtRatio: 0.5 },
   },
   {
     id: 'conditional-loan-1',
@@ -38,8 +38,8 @@ const mockProducts: LoanProduct[] = [
     maxAmount: 150000000,
     term: [60, 120, 180],
     propertyTypes: ['원룸', '전세방'],
-    requirements: { minIncome: 8000000, maxDebtRatio: 0.6, additionalReview: true }
-  }
+    requirements: { minIncome: 8000000, maxDebtRatio: 0.6, additionalReview: true },
+  },
 ];
 
 /**
@@ -54,17 +54,17 @@ export async function filterLoanProducts(filter: LoanFilter): Promise<LoanProduc
   }
 
   // 신용도별 필터링
-  let filtered = mockProducts.filter(p => p.minCreditScore <= filter.creditScore);
+  let filtered = mockProducts.filter((p) => p.minCreditScore <= filter.creditScore);
 
   // 부동산 유형별 필터링
   if (filter.propertyType) {
-    filtered = filtered.filter(p => p.propertyTypes.includes(filter.propertyType!));
+    filtered = filtered.filter((p) => p.propertyTypes.includes(filter.propertyType!));
   }
 
   // 금액 범위 필터링
   if (filter.amountRange) {
     const [min, max] = filter.amountRange;
-    filtered = filtered.filter(p => p.maxAmount >= min && p.maxAmount <= max);
+    filtered = filtered.filter((p) => p.maxAmount >= min && p.maxAmount <= max);
   }
 
   return filtered;

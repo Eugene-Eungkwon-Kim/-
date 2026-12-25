@@ -20,7 +20,7 @@ describe('NotificationRepository (Phase 15 - Section 2, B-3)', () => {
       value: 580,
       threshold: 600,
       snapshotDate: '2026-01-01',
-      ...overrides
+      ...overrides,
     };
   }
 
@@ -30,8 +30,20 @@ describe('NotificationRepository (Phase 15 - Section 2, B-3)', () => {
     repo = new NotificationRepository(pool);
 
     const userRepo = new UserRepository(pool);
-    userId = (await userRepo.register({ email: 'n-owner@example.com', name: 'Owner', password: 'correct-horse' })).id;
-    otherUserId = (await userRepo.register({ email: 'n-other@example.com', name: 'Other', password: 'correct-horse' })).id;
+    userId = (
+      await userRepo.register({
+        email: 'n-owner@example.com',
+        name: 'Owner',
+        password: 'correct-horse',
+      })
+    ).id;
+    otherUserId = (
+      await userRepo.register({
+        email: 'n-other@example.com',
+        name: 'Other',
+        password: 'correct-horse',
+      })
+    ).id;
   });
 
   afterEach(async () => {
@@ -60,7 +72,9 @@ describe('NotificationRepository (Phase 15 - Section 2, B-3)', () => {
 
     it('등급이 다르면 같은 날짜여도 별도 알림이다', async () => {
       await repo.insertIfNew(input({ severity: 'warning' }));
-      const escalated = await repo.insertIfNew(input({ severity: 'critical', threshold: 500, value: 480 }));
+      const escalated = await repo.insertIfNew(
+        input({ severity: 'critical', threshold: 500, value: 480 }),
+      );
 
       expect(escalated).not.toBeNull();
       expect(await repo.list(userId)).toHaveLength(2);
@@ -91,7 +105,9 @@ describe('NotificationRepository (Phase 15 - Section 2, B-3)', () => {
     it('지표별로 가장 최근 등급만 남는다', async () => {
       await repo.insertIfNew(input({ severity: 'warning', snapshotDate: '2026-01-01' }));
       await repo.insertIfNew(input({ severity: 'critical', snapshotDate: '2026-01-02' }));
-      await repo.insertIfNew(input({ metric: 'riskScore', severity: 'warning', snapshotDate: '2026-01-02' }));
+      await repo.insertIfNew(
+        input({ metric: 'riskScore', severity: 'warning', snapshotDate: '2026-01-02' }),
+      );
 
       const state = await repo.getLatestStateByMetric(userId);
 
@@ -197,7 +213,9 @@ describe('NotificationRepository (Phase 15 - Section 2, B-3)', () => {
     });
 
     it('없는 id는 NotificationNotFoundError다', async () => {
-      await expect(repo.markRead(userId, '00000000-0000-0000-0000-000000000000')).rejects.toThrow(NotificationNotFoundError);
+      await expect(repo.markRead(userId, '00000000-0000-0000-0000-000000000000')).rejects.toThrow(
+        NotificationNotFoundError,
+      );
     });
 
     it('타인의 알림 id는 존재해도 찾을 수 없다', async () => {

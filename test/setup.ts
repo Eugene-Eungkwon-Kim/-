@@ -1,6 +1,10 @@
 import { vi, beforeAll, afterEach, afterAll } from 'vitest';
 import { server } from './mocks/server';
-import { initializeTestDatabase, cleanupTestDatabase, closeTestDatabase } from '../src/db/__tests__/testDatabase';
+import {
+  initializeTestDatabase,
+  cleanupTestDatabase,
+  closeTestDatabase,
+} from '../src/db/__tests__/testDatabase';
 
 // 암호화 키 설정 (테스트용)
 process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -10,7 +14,10 @@ beforeAll(async () => {
   try {
     await initializeTestDatabase();
   } catch (error) {
-    console.warn('PostgreSQL test database initialization failed (optional for non-DB tests):', error);
+    console.warn(
+      'PostgreSQL test database initialization failed (optional for non-DB tests):',
+      error,
+    );
   }
 
   server.listen({ onUnhandledRequest: 'error' });
@@ -46,7 +53,7 @@ Object.defineProperty(window, 'localStorage', {
     setItem: vi.fn(),
     removeItem: vi.fn(),
     clear: vi.fn(),
-  }
+  },
 });
 
 // 콘솔 경고 억제 (선택사항)

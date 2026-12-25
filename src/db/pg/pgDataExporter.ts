@@ -34,7 +34,7 @@ export function escapePgLiteral(value: unknown): string {
  */
 export async function listUserTables(pool: Pool): Promise<string[]> {
   const result = await pool.query(
-    "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'schema_migrations'"
+    "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'schema_migrations'",
   );
   return result.rows.map((r: { tablename: string }) => r.tablename);
 }
@@ -55,12 +55,12 @@ export async function sortTablesByForeignKeys(pool: Pool, tables: string[]): Pro
        WHERE tc.constraint_type = 'FOREIGN KEY'
          AND tc.table_name = $1
          AND tc.table_schema = 'public'`,
-      [table]
+      [table],
     );
     const parents = result.rows.map((fk: { parent: string }) => fk.parent);
     dependsOn.set(
       table,
-      new Set(parents.filter((parent) => parent !== table && tables.includes(parent)))
+      new Set(parents.filter((parent) => parent !== table && tables.includes(parent))),
     );
   }
 
@@ -90,7 +90,7 @@ export async function exportTableInserts(pool: Pool, table: string): Promise<str
     `SELECT column_name FROM information_schema.columns
      WHERE table_name = $1 AND table_schema = 'public'
      ORDER BY ordinal_position`,
-    [table]
+    [table],
   );
   const columns = columnsResult.rows.map((c: { column_name: string }) => c.column_name);
 

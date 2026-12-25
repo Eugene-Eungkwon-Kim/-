@@ -4,7 +4,7 @@ import {
   RedisStreamRegistry,
   STALE_AFTER_MS,
   createStreamRegistry,
-  type StreamRegistry
+  type StreamRegistry,
 } from '../streamRegistry';
 
 /**
@@ -25,7 +25,7 @@ describe('StreamRegistry', () => {
   /** 두 구현이 같은 계약을 지키는지 동일한 표로 검증한다. */
   const implementations: [string, () => StreamRegistry][] = [
     ['MemoryStreamRegistry', () => new MemoryStreamRegistry()],
-    ['RedisStreamRegistry', () => new RedisStreamRegistry(redisUrl)]
+    ['RedisStreamRegistry', () => new RedisStreamRegistry(redisUrl)],
   ];
 
   for (const [name, create] of implementations) {

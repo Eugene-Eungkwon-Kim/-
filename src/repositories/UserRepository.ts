@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { comparePassword, hashPassword } from './passwordHashing';
-import {
+import type {
   AuditAction,
   AuditLogEntry,
   CreditGrade,
   CreditHistoryEntry,
   RegisterUserInput,
   UpdateUserInput,
-  UserProfile
+  UserProfile,
 } from '../types/user';
 import { DuplicateEmailError, OptimisticLockError, UserNotFoundError } from './errors';
 import { validateRegisterUserInput, validateUpdateUserInput } from '../validation/userValidation';
@@ -80,7 +80,7 @@ function mapRowToProfile(row: UserRow): UserProfile {
       status: row.employment_status as UserProfile['employment']['status'],
       industry: row.employment_industry,
       tenure: row.employment_tenure,
-      company: row.employment_company
+      company: row.employment_company,
     },
     contact: {
       phone,
@@ -88,21 +88,21 @@ function mapRowToProfile(row: UserRow): UserProfile {
         street: row.address_street,
         city: row.address_city,
         zipCode: row.address_zipcode,
-        country: row.address_country
-      }
+        country: row.address_country,
+      },
     },
     creditProfile: {
       score: row.credit_score,
       grade: row.credit_grade as CreditGrade | null,
       inquiries: row.credit_inquiries,
-      delinquency: row.credit_delinquency
+      delinquency: row.credit_delinquency,
     },
     financialSnapshot: {
       monthlyIncome: row.income,
       monthlyExpenses: row.expenses,
       totalAssets: row.assets,
       totalDebt: row.debt,
-      savingsRate: row.savings_rate
+      savingsRate: row.savings_rate,
     },
     metadata: {
       createdAt: row.created_at,
@@ -110,8 +110,8 @@ function mapRowToProfile(row: UserRow): UserProfile {
       lastLoginAt: row.last_login_at,
       status: row.status as UserProfile['metadata']['status'],
       role: row.role as UserProfile['metadata']['role'],
-      version: row.version
-    }
+      version: row.version,
+    },
   };
 }
 
@@ -125,7 +125,9 @@ export class UserRepository {
     const grade = computeCreditGrade(input.creditProfile?.score);
     // passwordHashing.ts가 worker_threads 풀에서 실제로 병렬 해싱한다(순수 JS
     // bcryptjs의 async API만으로는 처리량이 그대로였다 — PERFORMANCE.md 참고).
-    const passwordHash = input.password ? await hashPassword(input.password, PASSWORD_SALT_ROUNDS) : null;
+    const passwordHash = input.password
+      ? await hashPassword(input.password, PASSWORD_SALT_ROUNDS)
+      : null;
 
     const encryptedEmail = encrypt(input.email);
     const encryptedPhone = input.contact?.phone ? encrypt(input.contact.phone) : null;
@@ -169,11 +171,14 @@ export class UserRepository {
           input.financialSnapshot?.savingsRate ?? null,
           encryptedEmail,
           encryptedPhone,
-          1
-        ]
+          1,
+        ],
       );
     } catch (error) {
-      if (error instanceof Error && /duplicate key value violates unique constraint "users_email_key"/.test(error.message)) {
+      if (
+        error instanceof Error &&
+        /duplicate key value violates unique constraint "users_email_key"/.test(error.message)
+      ) {
         throw new DuplicateEmailError(input.email);
       }
       throw error;
@@ -181,7 +186,7 @@ export class UserRepository {
 
     await this.recordAudit(id, 'CREATE', {
       email: { from: null, to: input.email },
-      name: { from: null, to: input.name }
+      name: { from: null, to: input.name },
     });
 
     return this.getProfileOrThrow(id);
@@ -200,7 +205,11 @@ export class UserRepository {
     return (await comparePassword(plainPassword, row.password_hash)) ? mapRowToProfile(row) : null;
   }
 
-  async updateProfile(userId: string, updates: UpdateUserInput, expectedVersion: number): Promise<UserProfile> {
+  async updateProfile(
+    userId: string,
+    updates: UpdateUserInput,
+    expectedVersion: number,
+  ): Promise<UserProfile> {
     validateUpdateUserInput(updates, todayIso());
 
     const currentResult = await this.pool.query('SELECT * FROM users WHERE id = $1', [userId]);
@@ -266,7 +275,7 @@ export class UserRepository {
     const values = [...entries.map(([, v]) => v), userId, expectedVersion];
     const updateResult = await this.pool.query(
       `UPDATE users SET ${setClauses} WHERE id = $${entries.length + 1} AND version = $${entries.length + 2}`,
-      values
+      values,
     );
 
     if (updateResult.rowCount === 0) {
@@ -288,29 +297,32 @@ export class UserRepository {
        FROM users_audit
        WHERE user_id = $1 AND action = 'UPDATE' AND changed_fields::jsonb ? 'credit_score'
        ORDER BY changed_at ASC`,
-      [userId]
+      [userId],
     );
 
     return result.rows.map((row) => ({
       changedAt: row.changed_at,
       from: row.from_value,
-      to: row.to_value
+      to: row.to_value,
     }));
   }
 
   async getAuditLog(userId: string): Promise<AuditLogEntry[]> {
     const result = await this.pool.query(
       'SELECT * FROM users_audit WHERE user_id = $1 ORDER BY changed_at ASC',
-      [userId]
+      [userId],
     );
 
     return result.rows.map((row) => ({
       id: row.id,
       userId: row.user_id,
       action: row.action as AuditAction,
-      changedFields: typeof row.changed_fields === 'string' ? JSON.parse(row.changed_fields) : row.changed_fields,
+      changedFields:
+        typeof row.changed_fields === 'string'
+          ? JSON.parse(row.changed_fields)
+          : row.changed_fields,
       changedBy: row.changed_by,
-      changedAt: row.changed_at
+      changedAt: row.changed_at,
     }));
   }
 
@@ -323,7 +335,7 @@ export class UserRepository {
   private async recordAudit(userId: string, action: AuditAction, diff: AuditDiff): Promise<void> {
     await this.pool.query(
       'INSERT INTO users_audit (id, user_id, action, changed_fields) VALUES ($1, $2, $3, $4)',
-      [randomUUID(), userId, action, JSON.stringify(diff)]
+      [randomUUID(), userId, action, JSON.stringify(diff)],
     );
   }
 }

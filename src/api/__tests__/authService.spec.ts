@@ -2,14 +2,23 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { Pool } from 'pg';
 import { getTestPool, cleanupTestDatabase } from '@db/__tests__/testDatabase';
 import { registerUser } from '@api/userService';
-import { issueRefreshToken, revokeRefreshToken, verifyCredentials, verifyRefreshToken } from '@api/authService';
+import {
+  issueRefreshToken,
+  revokeRefreshToken,
+  verifyCredentials,
+  verifyRefreshToken,
+} from '@api/authService';
 
 describe('authService (Day 8 - Task 2: 로그인 & JWT 발급, δ=1535)', () => {
   let pool: Pool;
 
   beforeEach(async () => {
     pool = getTestPool();
-    await registerUser(pool, { email: 'auth-user@example.com', name: 'Auth User', password: 'correct-horse' });
+    await registerUser(pool, {
+      email: 'auth-user@example.com',
+      name: 'Auth User',
+      password: 'correct-horse',
+    });
   });
 
   afterEach(async () => {

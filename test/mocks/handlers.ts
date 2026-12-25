@@ -16,15 +16,15 @@ export const loanHandlers = [
         rate: 3.2,
         term: 240,
         startDate: '2026-01-01',
-        productName: '표준 전세'
+        productName: '표준 전세',
       },
       'loan-002': {
         principal: 150000000,
         rate: 4.5,
         term: 180,
         startDate: '2026-02-01',
-        productName: '조건부 대출'
-      }
+        productName: '조건부 대출',
+      },
     };
 
     const loan = loanInfo[String(loanId)];
@@ -34,9 +34,9 @@ export const loanHandlers = [
 
     // 상환 일정 생성
     const monthlyRate = loan.rate / 12 / 100;
-    const monthlyPayment = loan.principal *
-      (monthlyRate * Math.pow(1 + monthlyRate, loan.term)) /
-      (Math.pow(1 + monthlyRate, loan.term) - 1);
+    const monthlyPayment =
+      (loan.principal * (monthlyRate * (1 + monthlyRate) ** loan.term)) /
+      ((1 + monthlyRate) ** loan.term - 1);
 
     const schedule = [];
     let balance = loan.principal;
@@ -47,7 +47,9 @@ export const loanHandlers = [
       balance = Math.max(0, balance - principalPayment);
 
       if (i <= 12 || i % 12 === 0 || i === loan.term) {
-        const dueDate = new Date(new Date(loan.startDate).getTime() + i * 30 * 24 * 60 * 60 * 1000).toISOString();
+        const dueDate = new Date(
+          new Date(loan.startDate).getTime() + i * 30 * 24 * 60 * 60 * 1000,
+        ).toISOString();
         schedule.push({
           period: i,
           dueDate: dueDate.split('T')[0],
@@ -55,7 +57,7 @@ export const loanHandlers = [
           principal: principalPayment,
           interest: interestPayment,
           remainingBalance: balance,
-          status: i <= 3 ? 'paid' : i === 4 ? 'pending' : 'pending'
+          status: i <= 3 ? 'paid' : i === 4 ? 'pending' : 'pending',
         });
       }
     }
@@ -69,30 +71,36 @@ export const loanHandlers = [
       totalInterest: Math.round((monthlyPayment * loan.term - loan.principal) * exchangeRate),
       paidAmount: Math.round(monthlyPayment * 3 * exchangeRate),
       remainingAmount: Math.round((monthlyPayment * loan.term - monthlyPayment * 3) * exchangeRate),
-      remainingInterest: Math.round(((monthlyPayment * loan.term - loan.principal) - (monthlyPayment * 3)) * exchangeRate)
+      remainingInterest: Math.round(
+        (monthlyPayment * loan.term - loan.principal - monthlyPayment * 3) * exchangeRate,
+      ),
     };
 
-    return res(ctx.json({
-      loanId,
-      productName: loan.productName,
-      principal: loan.principal,
-      rate: loan.rate,
-      term: loan.term,
-      startDate: loan.startDate,
-      endDate: new Date(new Date(loan.startDate).getTime() + loan.term * 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-      summary,
-      schedule,
-      earlyRepaymentOptions: {
-        prepaymentPenalty: 0,
-        prepaymentAllowedAfter: 12,
-        estimatedSavings: Math.round(summary.totalInterest * 0.3 * exchangeRate)
-      }
-    }));
+    return res(
+      ctx.json({
+        loanId,
+        productName: loan.productName,
+        principal: loan.principal,
+        rate: loan.rate,
+        term: loan.term,
+        startDate: loan.startDate,
+        endDate: new Date(new Date(loan.startDate).getTime() + loan.term * 30 * 24 * 60 * 60 * 1000)
+          .toISOString()
+          .split('T')[0],
+        summary,
+        schedule,
+        earlyRepaymentOptions: {
+          prepaymentPenalty: 0,
+          prepaymentAllowedAfter: 12,
+          estimatedSavings: Math.round(summary.totalInterest * 0.3 * exchangeRate),
+        },
+      }),
+    );
   }),
 
   // 대출 신청
   rest.post('/api/v1/loans/apply', async (req, res, ctx) => {
-    const body = await req.json() as {
+    const body = (await req.json()) as {
       userId: string;
       loanAmount: number;
       loanTerm: number;
@@ -104,33 +112,45 @@ export const loanHandlers = [
 
     // 입력 검증
     if (!body.userId) {
-      return res(ctx.status(400), ctx.json({
-        error: 'userId is required'
-      }));
+      return res(
+        ctx.status(400),
+        ctx.json({
+          error: 'userId is required',
+        }),
+      );
     }
     if (body.loanAmount <= 0) {
-      return res(ctx.status(400), ctx.json({
-        error: 'loanAmount must be greater than 0'
-      }));
+      return res(
+        ctx.status(400),
+        ctx.json({
+          error: 'loanAmount must be greater than 0',
+        }),
+      );
     }
     if (body.loanTerm <= 0) {
-      return res(ctx.status(400), ctx.json({
-        error: 'loanTerm must be greater than 0'
-      }));
+      return res(
+        ctx.status(400),
+        ctx.json({
+          error: 'loanTerm must be greater than 0',
+        }),
+      );
     }
 
     // 제품별 한도 설정
     const products: { [key: string]: { maxAmount: number; maxTerm: number } } = {
       'prime-loan-1': { maxAmount: 500000000, maxTerm: 360 },
       'standard-loan-1': { maxAmount: 300000000, maxTerm: 240 },
-      'conditional-loan-1': { maxAmount: 150000000, maxTerm: 180 }
+      'conditional-loan-1': { maxAmount: 150000000, maxTerm: 180 },
     };
 
     const product = products[body.productId];
     if (!product) {
-      return res(ctx.status(400), ctx.json({
-        error: 'Invalid productId'
-      }));
+      return res(
+        ctx.status(400),
+        ctx.json({
+          error: 'Invalid productId',
+        }),
+      );
     }
 
     // 신용도 기반 승인 한도 결정
@@ -148,54 +168,60 @@ export const loanHandlers = [
       grade = 'C';
       maxLoanAmount = 130000000;
     } else {
-      return res(ctx.json({
-        applicationId: `APP-${Date.now()}`,
-        status: 'rejected',
-        approvedAmount: 0,
-        approvedTerm: 0,
-        monthlyPayment: 0,
-        totalInterest: 0,
-        message: 'Credit score too low for loan approval',
-        expirationDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-        nextSteps: ['Improve your credit score', 'Try again in 3 months']
-      }));
+      return res(
+        ctx.json({
+          applicationId: `APP-${Date.now()}`,
+          status: 'rejected',
+          approvedAmount: 0,
+          approvedTerm: 0,
+          monthlyPayment: 0,
+          totalInterest: 0,
+          message: 'Credit score too low for loan approval',
+          expirationDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+          nextSteps: ['Improve your credit score', 'Try again in 3 months'],
+        }),
+      );
     }
 
     // 신청액이 한도를 초과하는 경우
     if (body.loanAmount > maxLoanAmount) {
-      return res(ctx.json({
-        applicationId: `APP-${Date.now()}`,
-        status: 'rejected',
-        approvedAmount: maxLoanAmount,
-        approvedTerm: Math.min(body.loanTerm, product.maxTerm),
-        monthlyPayment: 0,
-        totalInterest: 0,
-        message: `Requested amount ${body.loanAmount} exceeds maximum ${maxLoanAmount}`,
-        expirationDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-        nextSteps: ['Reduce loan amount', 'Apply with lower amount']
-      }));
+      return res(
+        ctx.json({
+          applicationId: `APP-${Date.now()}`,
+          status: 'rejected',
+          approvedAmount: maxLoanAmount,
+          approvedTerm: Math.min(body.loanTerm, product.maxTerm),
+          monthlyPayment: 0,
+          totalInterest: 0,
+          message: `Requested amount ${body.loanAmount} exceeds maximum ${maxLoanAmount}`,
+          expirationDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+          nextSteps: ['Reduce loan amount', 'Apply with lower amount'],
+        }),
+      );
     }
 
     // 신청 기간이 상품 최대 기간을 초과하는 경우
     if (body.loanTerm > product.maxTerm) {
-      return res(ctx.json({
-        applicationId: `APP-${Date.now()}`,
-        status: 'rejected',
-        approvedAmount: body.loanAmount,
-        approvedTerm: product.maxTerm,
-        monthlyPayment: 0,
-        totalInterest: 0,
-        message: `Requested term ${body.loanTerm} exceeds maximum ${product.maxTerm}`,
-        expirationDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-        nextSteps: ['Reduce loan term', 'Apply with shorter term']
-      }));
+      return res(
+        ctx.json({
+          applicationId: `APP-${Date.now()}`,
+          status: 'rejected',
+          approvedAmount: body.loanAmount,
+          approvedTerm: product.maxTerm,
+          monthlyPayment: 0,
+          totalInterest: 0,
+          message: `Requested term ${body.loanTerm} exceeds maximum ${product.maxTerm}`,
+          expirationDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+          nextSteps: ['Reduce loan term', 'Apply with shorter term'],
+        }),
+      );
     }
 
     // 월상환액 계산
     const monthlyRate = 3.2 / 12 / 100; // 기본 3.2% 이자율
-    const monthlyPayment = body.loanAmount *
-      (monthlyRate * Math.pow(1 + monthlyRate, body.loanTerm)) /
-      (Math.pow(1 + monthlyRate, body.loanTerm) - 1);
+    const monthlyPayment =
+      (body.loanAmount * (monthlyRate * (1 + monthlyRate) ** body.loanTerm)) /
+      ((1 + monthlyRate) ** body.loanTerm - 1);
 
     // 월상환액 가능성 검증 (월상환 < 월소득의 40%)
     const estimatedMonthlyIncome = 4000000; // 예상 월소득 기본값
@@ -203,37 +229,44 @@ export const loanHandlers = [
 
     if (paymentRatio > 40) {
       // 조건부 승인
-      return res(ctx.json({
+      return res(
+        ctx.json({
+          applicationId: `APP-${Date.now()}`,
+          status: 'conditional',
+          approvedAmount: body.loanAmount,
+          approvedTerm: body.loanTerm,
+          monthlyPayment: Math.round(monthlyPayment),
+          totalInterest: Math.round(monthlyPayment * body.loanTerm - body.loanAmount),
+          conditions: [
+            'Provide collateral worth 30% of loan amount',
+            'Co-applicant approval required',
+          ],
+          message: 'Conditional approval: requires collateral or co-applicant',
+          expirationDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+          nextSteps: ['Provide collateral', 'Add co-applicant', 'Verify income documents'],
+        }),
+      );
+    }
+
+    // 완전 승인
+    return res(
+      ctx.json({
         applicationId: `APP-${Date.now()}`,
-        status: 'conditional',
+        status: 'approved',
         approvedAmount: body.loanAmount,
         approvedTerm: body.loanTerm,
         monthlyPayment: Math.round(monthlyPayment),
         totalInterest: Math.round(monthlyPayment * body.loanTerm - body.loanAmount),
-        conditions: ['Provide collateral worth 30% of loan amount', 'Co-applicant approval required'],
-        message: 'Conditional approval: requires collateral or co-applicant',
+        message: `Loan approved for ${body.loanAmount.toLocaleString()}원 at Grade ${grade}`,
         expirationDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-        nextSteps: ['Provide collateral', 'Add co-applicant', 'Verify income documents']
-      }));
-    }
-
-    // 완전 승인
-    return res(ctx.json({
-      applicationId: `APP-${Date.now()}`,
-      status: 'approved',
-      approvedAmount: body.loanAmount,
-      approvedTerm: body.loanTerm,
-      monthlyPayment: Math.round(monthlyPayment),
-      totalInterest: Math.round(monthlyPayment * body.loanTerm - body.loanAmount),
-      message: `Loan approved for ${body.loanAmount.toLocaleString()}원 at Grade ${grade}`,
-      expirationDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-      nextSteps: ['Review loan terms', 'Sign documents', 'Complete verification']
-    }));
+        nextSteps: ['Review loan terms', 'Sign documents', 'Complete verification'],
+      }),
+    );
   }),
 
   // 신용도 평가
   rest.post('/api/v1/credit/assess', async (req, res, ctx) => {
-    const body = await req.json() as {
+    const body = (await req.json()) as {
       income: number;
       debt: number;
       creditScore: number;
@@ -242,24 +275,36 @@ export const loanHandlers = [
 
     // 입력 검증
     if (body.income <= 0) {
-      return res(ctx.status(400), ctx.json({
-        error: 'Income must be greater than 0'
-      }));
+      return res(
+        ctx.status(400),
+        ctx.json({
+          error: 'Income must be greater than 0',
+        }),
+      );
     }
     if (body.debt < 0) {
-      return res(ctx.status(400), ctx.json({
-        error: 'Debt cannot be negative'
-      }));
+      return res(
+        ctx.status(400),
+        ctx.json({
+          error: 'Debt cannot be negative',
+        }),
+      );
     }
     if (body.creditScore < 0 || body.creditScore > 999) {
-      return res(ctx.status(400), ctx.json({
-        error: 'Credit score must be between 0 and 999'
-      }));
+      return res(
+        ctx.status(400),
+        ctx.json({
+          error: 'Credit score must be between 0 and 999',
+        }),
+      );
     }
     if (body.assets < 0) {
-      return res(ctx.status(400), ctx.json({
-        error: 'Assets cannot be negative'
-      }));
+      return res(
+        ctx.status(400),
+        ctx.json({
+          error: 'Assets cannot be negative',
+        }),
+      );
     }
 
     // 월간 부채 비율 계산
@@ -276,28 +321,19 @@ export const loanHandlers = [
     if (body.creditScore >= 800) {
       // Grade A: 신용점수 우수
       grade = 'A';
-      maxLoanAmount = Math.min(
-        monthlyIncome * 12 * 5,
-        500000000
-      );
+      maxLoanAmount = Math.min(monthlyIncome * 12 * 5, 500000000);
       approved = debtRatio <= 40;
       recommendation = approved ? 'APPROVED' : 'CONDITIONAL';
     } else if (body.creditScore >= 700) {
       // Grade B: 신용점수 양호
       grade = 'B';
-      maxLoanAmount = Math.min(
-        monthlyIncome * 12 * 3,
-        300000000
-      );
+      maxLoanAmount = Math.min(monthlyIncome * 12 * 3, 300000000);
       approved = debtRatio <= 50;
       recommendation = approved ? 'APPROVED' : 'CONDITIONAL';
     } else if (body.creditScore >= 650) {
       // Grade C: 신용점수 보통
       grade = 'C';
-      maxLoanAmount = Math.min(
-        monthlyIncome * 12 * 1.5,
-        150000000
-      );
+      maxLoanAmount = Math.min(monthlyIncome * 12 * 1.5, 150000000);
       approved = debtRatio <= 60;
       recommendation = 'CONDITIONAL';
     } else {
@@ -317,17 +353,19 @@ export const loanHandlers = [
     // 현재 부채를 고려한 최종 대출액 조정
     const adjustedMaxLoan = Math.max(0, maxLoanAmount - body.debt);
 
-    return res(ctx.json({
-      approved,
-      score: body.creditScore,
-      maxLoanAmount: Math.round(adjustedMaxLoan),
-      debtRatioPercent: Math.round(debtRatio * 100) / 100,
-      recommendation,
-      grade,
-      message: approved
-        ? `Credit assessment approved. Grade ${grade}. Max loan: ${Math.round(adjustedMaxLoan).toLocaleString()}원`
-        : `Credit assessment ${recommendation.toLowerCase()}. Grade ${grade}.`
-    }));
+    return res(
+      ctx.json({
+        approved,
+        score: body.creditScore,
+        maxLoanAmount: Math.round(adjustedMaxLoan),
+        debtRatioPercent: Math.round(debtRatio * 100) / 100,
+        recommendation,
+        grade,
+        message: approved
+          ? `Credit assessment approved. Grade ${grade}. Max loan: ${Math.round(adjustedMaxLoan).toLocaleString()}원`
+          : `Credit assessment ${recommendation.toLowerCase()}. Grade ${grade}.`,
+      }),
+    );
   }),
 
   // 대출상품 조회 (고급 기능 포함: 정렬, 페이징, 적합도 점수)
@@ -348,7 +386,7 @@ export const loanHandlers = [
           maxAmount: 500000000,
           minTerm: 120,
           maxTerm: 360,
-          popularityRank: 2
+          popularityRank: 2,
         },
         {
           id: 'standard-loan-1',
@@ -357,8 +395,8 @@ export const loanHandlers = [
           maxAmount: 300000000,
           minTerm: 60,
           maxTerm: 240,
-          popularityRank: 1
-        }
+          popularityRank: 1,
+        },
       ];
     } else if (creditScore >= 700) {
       allProducts = [
@@ -369,8 +407,8 @@ export const loanHandlers = [
           maxAmount: 300000000,
           minTerm: 60,
           maxTerm: 240,
-          popularityRank: 1
-        }
+          popularityRank: 1,
+        },
       ];
     } else if (creditScore >= 650) {
       allProducts = [
@@ -381,17 +419,20 @@ export const loanHandlers = [
           maxAmount: 150000000,
           minTerm: 36,
           maxTerm: 180,
-          popularityRank: 3
-        }
+          popularityRank: 3,
+        },
       ];
     } else {
-      return res(ctx.status(400), ctx.json({
-        error: '조건에 맞는 상품이 없습니다.'
-      }));
+      return res(
+        ctx.status(400),
+        ctx.json({
+          error: '조건에 맞는 상품이 없습니다.',
+        }),
+      );
     }
 
     // 정렬 적용
-    let sortedProducts = [...allProducts];
+    const sortedProducts = [...allProducts];
     if (sortBy === 'rate') {
       sortedProducts.sort((a, b) => a.rate - b.rate);
     } else if (sortBy === 'amount') {
@@ -405,7 +446,7 @@ export const loanHandlers = [
       ...product,
       eligibilityScore: Math.round((creditScore / 10 + (5 - index)) * 10) / 10,
       monthlyPaymentEstimate: Math.round((product.maxAmount * 0.01) / 12),
-      competitorCount: Math.max(1, 5 - sortedProducts.length)
+      competitorCount: Math.max(1, 5 - sortedProducts.length),
     }));
 
     // 페이징 적용
@@ -413,21 +454,23 @@ export const loanHandlers = [
     const paginatedProducts = productsWithScore.slice(offset, offset + limit);
     const hasMore = offset + limit < total;
 
-    return res(ctx.json({
-      products: paginatedProducts,
-      pagination: {
-        total,
-        limit,
-        offset,
-        hasMore
-      },
-      timestamp: new Date().toISOString()
-    }));
+    return res(
+      ctx.json({
+        products: paginatedProducts,
+        pagination: {
+          total,
+          limit,
+          offset,
+          hasMore,
+        },
+        timestamp: new Date().toISOString(),
+      }),
+    );
   }),
 
   // 서류 검증
   rest.post('/api/v1/documents/validate', async (req, res, ctx) => {
-    const body = await req.json() as {
+    const body = (await req.json()) as {
       files: Array<{
         name: string;
         type: string;
@@ -444,17 +487,21 @@ export const loanHandlers = [
     let allValid = true;
 
     if (!body.files || body.files.length === 0) {
-      return res(ctx.json({
-        allValid: false,
-        documentCount: 0,
-        totalSize: 0,
-        validations: [{
-          filename: 'unknown',
-          valid: false,
-          errors: ['At least one file is required']
-        }],
-        message: 'No files provided'
-      }));
+      return res(
+        ctx.json({
+          allValid: false,
+          documentCount: 0,
+          totalSize: 0,
+          validations: [
+            {
+              filename: 'unknown',
+              valid: false,
+              errors: ['At least one file is required'],
+            },
+          ],
+          message: 'No files provided',
+        }),
+      );
     }
 
     for (const file of body.files) {
@@ -480,7 +527,7 @@ export const loanHandlers = [
         valid: fileValid,
         size: file.size,
         type: file.type,
-        errors
+        errors,
       });
     }
 
@@ -492,18 +539,20 @@ export const loanHandlers = [
       }
     }
 
-    return res(ctx.json({
-      allValid,
-      documentCount: body.files.length,
-      totalSize,
-      validations,
-      message: allValid ? 'All documents valid' : 'Some documents failed validation'
-    }));
+    return res(
+      ctx.json({
+        allValid,
+        documentCount: body.files.length,
+        totalSize,
+        validations,
+        message: allValid ? 'All documents valid' : 'Some documents failed validation',
+      }),
+    );
   }),
 
   // 이자율 계산 (고급 기능 포함)
   rest.post('/api/v1/loans/calculate', async (req, res, ctx) => {
-    const body = await req.json() as {
+    const body = (await req.json()) as {
       principal: number;
       rate: number;
       term: number;
@@ -520,19 +569,19 @@ export const loanHandlers = [
 
     // 상환 주기별 기간 계산
     const periodsPerYear = frequency === 'monthly' ? 12 : frequency === 'quarterly' ? 4 : 1;
-    const periodicRate = (body.rate / 100) / periodsPerYear;
+    const periodicRate = body.rate / 100 / periodsPerYear;
     const totalPeriods = Math.round((body.term * 12) / (12 / periodsPerYear));
 
     // 상환액 계산
-    const periodicPayment = actualPrincipal *
-      (periodicRate * Math.pow(1 + periodicRate, totalPeriods)) /
-      (Math.pow(1 + periodicRate, totalPeriods) - 1);
+    const periodicPayment =
+      (actualPrincipal * (periodicRate * (1 + periodicRate) ** totalPeriods)) /
+      ((1 + periodicRate) ** totalPeriods - 1);
 
     const totalPayment = Math.round(periodicPayment * totalPeriods);
     const totalInterest = Math.round(totalPayment - actualPrincipal);
 
     // 상환 일정 생성 (선택적)
-    let amortizationSchedule = undefined;
+    let amortizationSchedule: Array<Record<string, number>> | undefined;
     if (generateSchedule) {
       amortizationSchedule = [];
       let balance = actualPrincipal;
@@ -548,7 +597,7 @@ export const loanHandlers = [
             payment: Math.round(periodicPayment),
             principal: principalPayment,
             interest: interestPayment,
-            balance: balance
+            balance: balance,
           });
         }
       }
@@ -558,23 +607,25 @@ export const loanHandlers = [
     const earlyRepaymentInfo = {
       possibleFrom: 12,
       penaltyPercentage: 0,
-      estimatedSavings: Math.round(totalInterest * 0.3)
+      estimatedSavings: Math.round(totalInterest * 0.3),
     };
 
-    return res(ctx.json({
-      monthlyPayment: frequency === 'monthly' ? Math.round(periodicPayment) : undefined,
-      quarterlyPayment: frequency === 'quarterly' ? Math.round(periodicPayment) : undefined,
-      annualPayment: frequency === 'annual' ? Math.round(periodicPayment) : undefined,
-      periodicPayment: Math.round(periodicPayment),
-      totalPayment,
-      totalInterest,
-      downPayment,
-      actualPrincipal,
-      amortizationSchedule,
-      earlyRepaymentInfo,
-      frequency,
-      term: body.term
-    }));
+    return res(
+      ctx.json({
+        monthlyPayment: frequency === 'monthly' ? Math.round(periodicPayment) : undefined,
+        quarterlyPayment: frequency === 'quarterly' ? Math.round(periodicPayment) : undefined,
+        annualPayment: frequency === 'annual' ? Math.round(periodicPayment) : undefined,
+        periodicPayment: Math.round(periodicPayment),
+        totalPayment,
+        totalInterest,
+        downPayment,
+        actualPrincipal,
+        amortizationSchedule,
+        earlyRepaymentInfo,
+        frequency,
+        term: body.term,
+      }),
+    );
   }),
 
   // 포트폴리오 조회
@@ -599,7 +650,7 @@ export const loanHandlers = [
           status: 'active',
           monthlyPayment: 1693988,
           startDate: '2026-01-01',
-          delinquencyDays: 0
+          delinquencyDays: 0,
         },
         {
           loanId: 'loan-002',
@@ -611,7 +662,7 @@ export const loanHandlers = [
           status: 'active',
           monthlyPayment: 930000,
           startDate: '2026-02-01',
-          delinquencyDays: 0
+          delinquencyDays: 0,
         },
         {
           loanId: 'loan-003',
@@ -623,8 +674,8 @@ export const loanHandlers = [
           status: 'active',
           monthlyPayment: 885000,
           startDate: '2025-06-01',
-          delinquencyDays: 15
-        }
+          delinquencyDays: 15,
+        },
       ];
     } else if (userId === 'user-002') {
       userLoans = [
@@ -638,15 +689,15 @@ export const loanHandlers = [
           status: 'active',
           monthlyPayment: 877000,
           startDate: '2024-06-01',
-          delinquencyDays: 0
-        }
+          delinquencyDays: 0,
+        },
       ];
     }
 
     // 필터링
     let filtered = userLoans;
     if (status) {
-      filtered = userLoans.filter(loan => loan.status === status);
+      filtered = userLoans.filter((loan) => loan.status === status);
     }
 
     // 정렬
@@ -668,26 +719,31 @@ export const loanHandlers = [
     const totalMonthlyPayment = userLoans.reduce((sum, loan) => sum + loan.monthlyPayment, 0);
     const estimatedMonthlyIncome = 4000000;
     const debtRatio = (totalMonthlyPayment / estimatedMonthlyIncome) * 100;
-    const delinquencyCount = userLoans.filter(loan => loan.delinquencyDays > 0).length;
+    const delinquencyCount = userLoans.filter((loan) => loan.delinquencyDays > 0).length;
 
-    return res(ctx.json({
-      userId,
-      portfolio: {
-        totalLoans: total,
-        totalPrincipal,
-        totalMonthlyPayment,
-        debtRatio: Math.round(debtRatio * 100) / 100,
-        delinquencyCount,
-        averageRate: Math.round(userLoans.reduce((sum, loan) => sum + loan.rate, 0) / userLoans.length * 100) / 100
-      },
-      loans: paginated,
-      pagination: {
-        total,
-        limit,
-        offset,
-        hasMore
-      }
-    }));
+    return res(
+      ctx.json({
+        userId,
+        portfolio: {
+          totalLoans: total,
+          totalPrincipal,
+          totalMonthlyPayment,
+          debtRatio: Math.round(debtRatio * 100) / 100,
+          delinquencyCount,
+          averageRate:
+            Math.round(
+              (userLoans.reduce((sum, loan) => sum + loan.rate, 0) / userLoans.length) * 100,
+            ) / 100,
+        },
+        loans: paginated,
+        pagination: {
+          total,
+          limit,
+          offset,
+          hasMore,
+        },
+      }),
+    );
   }),
 
   // 신용도 이력 조회
@@ -712,11 +768,11 @@ export const loanHandlers = [
         grade: score >= 800 ? 'A' : score >= 700 ? 'B' : score >= 650 ? 'C' : 'D',
         inquiries: Math.max(0, Math.floor(Math.random() * 3)),
         delinquencies: i > 6 ? 1 : 0,
-        accountCount: 3 + Math.floor(i / 3)
+        accountCount: 3 + Math.floor(i / 3),
       });
     }
 
-    const scores = history.map(h => h.score);
+    const scores = history.map((h) => h.score);
     const currentScore = scores[0];
     const prevScore = scores[1] || currentScore;
     const scoreChange = currentScore - prevScore;
@@ -728,14 +784,14 @@ export const loanHandlers = [
       creditUtilization: 30,
       creditAge: 15,
       creditMix: 10,
-      newInquiries: 10
+      newInquiries: 10,
     };
 
     const recommendations = [];
     if (composition.creditUtilization > 30) {
       recommendations.push('신용 카드 사용률을 30% 이하로 유지하세요.');
     }
-    if (history.some(h => h.delinquencies > 0)) {
+    if (history.some((h) => h.delinquencies > 0)) {
       recommendations.push('지연된 결제가 있습니다. 정시 납부를 확인하세요.');
     }
     if (composition.newInquiries > 5) {
@@ -745,41 +801,51 @@ export const loanHandlers = [
       recommendations.push('우수한 신용 상태를 유지 중입니다.');
     }
 
-    return res(ctx.json({
-      userId,
-      currentScore,
-      trend,
-      averageScore,
-      scoreChange,
-      history: format === 'detailed' ? history : history.slice(0, 3),
-      composition,
-      recommendations
-    }));
+    return res(
+      ctx.json({
+        userId,
+        currentScore,
+        trend,
+        averageScore,
+        scoreChange,
+        history: format === 'detailed' ? history : history.slice(0, 3),
+        composition,
+        recommendations,
+      }),
+    );
   }),
 
   // 고급 리스크 분석
   rest.post('/api/v1/analysis/risk-assessment', async (req, res, ctx) => {
-    const body = await req.json() as any;
+    const body = (await req.json()) as any;
     // Day7: src/services/riskAssessment.ts로 추출된 실사용 모듈에 위임 (기존 중복 제거)
     return res(ctx.json(await assessRisk(body)));
   }),
 
   // 입력 검증 강화
   rest.post('/api/v1/validation/check', async (req, res, ctx) => {
-    const body = await req.json() as any;
+    const body = (await req.json()) as any;
     const startTime = Date.now();
 
     const errors: any[] = [];
     const warnings: any[] = [];
 
     // 필드 존재성 검증
-    const requiredFields = ['userId', 'loanAmount', 'loanTerm', 'productId', 'income', 'creditScore', 'purpose'];
+    const requiredFields = [
+      'userId',
+      'loanAmount',
+      'loanTerm',
+      'productId',
+      'income',
+      'creditScore',
+      'purpose',
+    ];
     for (const field of requiredFields) {
       if (body[field] === undefined || body[field] === null) {
         errors.push({
           field,
           message: `${field} is required`,
-          code: 'REQUIRED'
+          code: 'REQUIRED',
         });
       }
     }
@@ -789,65 +855,68 @@ export const loanHandlers = [
       errors.push({
         field: 'userId',
         message: 'userId must be a string',
-        code: 'TYPE'
+        code: 'TYPE',
       });
     }
     if (body.loanAmount && typeof body.loanAmount !== 'number') {
       errors.push({
         field: 'loanAmount',
         message: 'loanAmount must be a number',
-        code: 'TYPE'
+        code: 'TYPE',
       });
     }
     if (body.loanTerm && typeof body.loanTerm !== 'number') {
       errors.push({
         field: 'loanTerm',
         message: 'loanTerm must be a number',
-        code: 'TYPE'
+        code: 'TYPE',
       });
     }
     if (body.income && typeof body.income !== 'number') {
       errors.push({
         field: 'income',
         message: 'income must be a number',
-        code: 'TYPE'
+        code: 'TYPE',
       });
     }
     if (body.creditScore && typeof body.creditScore !== 'number') {
       errors.push({
         field: 'creditScore',
         message: 'creditScore must be a number',
-        code: 'TYPE'
+        code: 'TYPE',
       });
     }
 
     // 범위 검증
-    if (body.loanAmount !== undefined && (body.loanAmount < 10000000 || body.loanAmount > 500000000)) {
+    if (
+      body.loanAmount !== undefined &&
+      (body.loanAmount < 10000000 || body.loanAmount > 500000000)
+    ) {
       errors.push({
         field: 'loanAmount',
         message: 'loanAmount must be between 10M and 500M',
-        code: 'RANGE'
+        code: 'RANGE',
       });
     }
     if (body.loanTerm !== undefined && (body.loanTerm < 6 || body.loanTerm > 360)) {
       errors.push({
         field: 'loanTerm',
         message: 'loanTerm must be between 6 and 360 months',
-        code: 'RANGE'
+        code: 'RANGE',
       });
     }
     if (body.creditScore !== undefined && (body.creditScore < 0 || body.creditScore > 999)) {
       errors.push({
         field: 'creditScore',
         message: 'creditScore must be between 0 and 999',
-        code: 'RANGE'
+        code: 'RANGE',
       });
     }
     if (body.income !== undefined && body.income <= 0) {
       errors.push({
         field: 'income',
         message: 'income must be greater than 0',
-        code: 'RANGE'
+        code: 'RANGE',
       });
     }
 
@@ -856,19 +925,19 @@ export const loanHandlers = [
     if (body.loanAmount && body.income && body.loanAmount > body.income * 3) {
       warnings.push({
         field: 'loanAmount',
-        message: 'Loan amount is more than 3x annual income'
+        message: 'Loan amount is more than 3x annual income',
       });
     }
     if (body.income && debt > body.income * 0.5) {
       warnings.push({
         field: 'debt',
-        message: 'Debt exceeds 50% of annual income'
+        message: 'Debt exceeds 50% of annual income',
       });
     }
     if (body.creditScore && body.creditScore < 650) {
       warnings.push({
         field: 'creditScore',
-        message: 'Credit score is below recommended threshold'
+        message: 'Credit score is below recommended threshold',
       });
     }
 
@@ -878,7 +947,7 @@ export const loanHandlers = [
       errors.push({
         field: 'productId',
         message: 'Invalid productId',
-        code: 'BUSINESS_RULE'
+        code: 'BUSINESS_RULE',
       });
     }
 
@@ -888,7 +957,7 @@ export const loanHandlers = [
       errors.push({
         field: 'purpose',
         message: 'Invalid purpose',
-        code: 'BUSINESS_RULE'
+        code: 'BUSINESS_RULE',
       });
     }
 
@@ -897,7 +966,7 @@ export const loanHandlers = [
       const products: { [key: string]: { maxAmount: number; maxTerm: number } } = {
         'prime-loan-1': { maxAmount: 500000000, maxTerm: 360 },
         'standard-loan-1': { maxAmount: 300000000, maxTerm: 240 },
-        'conditional-loan-1': { maxAmount: 150000000, maxTerm: 180 }
+        'conditional-loan-1': { maxAmount: 150000000, maxTerm: 180 },
       };
 
       const product = products[body.productId];
@@ -906,14 +975,14 @@ export const loanHandlers = [
           errors.push({
             field: 'loanAmount',
             message: `Loan amount exceeds product maximum (${product.maxAmount})`,
-            code: 'CONSISTENCY'
+            code: 'CONSISTENCY',
           });
         }
         if (body.loanTerm > product.maxTerm) {
           errors.push({
             field: 'loanTerm',
             message: `Loan term exceeds product maximum (${product.maxTerm} months)`,
-            code: 'CONSISTENCY'
+            code: 'CONSISTENCY',
           });
         }
       }
@@ -922,32 +991,36 @@ export const loanHandlers = [
     const validationTime = Date.now() - startTime;
     const valid = errors.length === 0;
 
-    return res(ctx.json({
-      valid,
-      errors,
-      warnings,
-      validatedData: valid ? {
-        userId: body.userId,
-        loanAmount: body.loanAmount,
-        loanTerm: body.loanTerm,
-        productId: body.productId,
-        income: body.income,
-        debt: body.debt,
-        creditScore: body.creditScore,
-        purpose: body.purpose
-      } : undefined,
-      validationDetails: {
-        fieldsChecked: requiredFields.length,
-        errorsFound: errors.length,
-        warningsFound: warnings.length,
-        validationTime
-      }
-    }));
+    return res(
+      ctx.json({
+        valid,
+        errors,
+        warnings,
+        validatedData: valid
+          ? {
+              userId: body.userId,
+              loanAmount: body.loanAmount,
+              loanTerm: body.loanTerm,
+              productId: body.productId,
+              income: body.income,
+              debt: body.debt,
+              creditScore: body.creditScore,
+              purpose: body.purpose,
+            }
+          : undefined,
+        validationDetails: {
+          fieldsChecked: requiredFields.length,
+          errorsFound: errors.length,
+          warningsFound: warnings.length,
+          validationTime,
+        },
+      }),
+    );
   }),
 
   // 재정 분석 & 계획
   rest.post('/api/v1/planning/financial-analysis', async (req, res, ctx) => {
-    const body = await req.json() as any;
+    const body = (await req.json()) as any;
     // Day7: 이 핸들러는 src/services/__tests__/handlers.spec.ts의 로직과도 어긋난
     // 독립된 세 번째 구현이었다(건강도 가중치, 등급 구간이 서로 달랐음).
     // src/services/financialAnalysis.ts로 추출된 단일 정본에 위임해 통합한다.
@@ -956,14 +1029,14 @@ export const loanHandlers = [
 
   // 신용도 시뮬레이션
   rest.post('/api/v1/simulation/credit-score', async (req, res, ctx) => {
-    const body = await req.json() as any;
+    const body = (await req.json()) as any;
     // Day7: src/services/creditSimulation.ts로 추출된 실사용 모듈에 위임 (기존 중복 제거)
     return res(ctx.json(await simulateCreditScore(body)));
   }),
 
   // 대출 상품 추천
   rest.post('/api/v1/recommendations/loan-products', async (req, res, ctx) => {
-    const body = await req.json() as any;
+    const body = (await req.json()) as any;
     const userId = body.userId || 'user-001';
     const creditScore = body.creditScore || 750;
     const income = body.income || 5000000;
@@ -977,41 +1050,80 @@ export const loanHandlers = [
     else if (creditScore >= 600) userGrade = 'C';
 
     const allProducts = [
-      { id: 'product-1', name: '표준 전세', minScore: 550, rate: 3.2, maxAmount: 500000000, maxTerm: 240 },
-      { id: 'product-2', name: '우대 전세', minScore: 650, rate: 2.8, maxAmount: 600000000, maxTerm: 240 },
-      { id: 'product-3', name: 'VIP 대출', minScore: 800, rate: 2.4, maxAmount: 800000000, maxTerm: 300 },
-      { id: 'product-4', name: '신한 월세', minScore: 500, rate: 4.2, maxAmount: 300000000, maxTerm: 120 },
-      { id: 'product-5', name: '안심 구매', minScore: 600, rate: 3.8, maxAmount: 400000000, maxTerm: 180 }
+      {
+        id: 'product-1',
+        name: '표준 전세',
+        minScore: 550,
+        rate: 3.2,
+        maxAmount: 500000000,
+        maxTerm: 240,
+      },
+      {
+        id: 'product-2',
+        name: '우대 전세',
+        minScore: 650,
+        rate: 2.8,
+        maxAmount: 600000000,
+        maxTerm: 240,
+      },
+      {
+        id: 'product-3',
+        name: 'VIP 대출',
+        minScore: 800,
+        rate: 2.4,
+        maxAmount: 800000000,
+        maxTerm: 300,
+      },
+      {
+        id: 'product-4',
+        name: '신한 월세',
+        minScore: 500,
+        rate: 4.2,
+        maxAmount: 300000000,
+        maxTerm: 120,
+      },
+      {
+        id: 'product-5',
+        name: '안심 구매',
+        minScore: 600,
+        rate: 3.8,
+        maxAmount: 400000000,
+        maxTerm: 180,
+      },
     ];
 
-    const availableProducts = allProducts.filter(p => creditScore >= p.minScore);
+    const availableProducts = allProducts.filter((p) => creditScore >= p.minScore);
     const loanAmount = Math.min(income * 3, availableProducts[0]?.maxAmount || 500000000);
     const loanTerm = 240;
 
-    const productScores = availableProducts.map(product => {
+    const productScores = availableProducts.map((product) => {
       const monthlyRate = product.rate / 12 / 100;
-      const monthlyPayment = loanAmount * (monthlyRate * Math.pow(1 + monthlyRate, loanTerm)) / (Math.pow(1 + monthlyRate, loanTerm) - 1);
+      const monthlyPayment =
+        (loanAmount * (monthlyRate * (1 + monthlyRate) ** loanTerm)) /
+        ((1 + monthlyRate) ** loanTerm - 1);
       const totalPayment = monthlyPayment * loanTerm;
       const totalInterest = totalPayment - loanAmount;
       const paymentRatio = (monthlyPayment / income) * 100;
 
       let matchScore = 100;
-      matchScore -= (product.rate * 2);
-      matchScore -= (paymentRatio > maxMonthlyPaymentRatio ? (paymentRatio - maxMonthlyPaymentRatio) : 0);
+      matchScore -= product.rate * 2;
+      matchScore -=
+        paymentRatio > maxMonthlyPaymentRatio ? paymentRatio - maxMonthlyPaymentRatio : 0;
       matchScore = Math.max(0, Math.min(100, matchScore));
 
       if (preferenceType === 'lowest-rate' && product.rate < 3.5) matchScore += 10;
       if (preferenceType === 'lowest-payment' && paymentRatio < 30) matchScore += 10;
       if (preferenceType === 'shortest-term' && product.maxTerm <= 180) matchScore += 10;
-      if (preferenceType === 'balanced' && product.rate < 3.5 && paymentRatio < 35) matchScore += 10;
+      if (preferenceType === 'balanced' && product.rate < 3.5 && paymentRatio < 35)
+        matchScore += 10;
 
       matchScore = Math.min(100, matchScore);
 
       const purposeBoost: { [key: string]: number } = {
-        'deposit': product.rate <= 3.2 ? 10 : 0,
-        'purchase': product.name.includes('구매') ? 10 : 0,
+        deposit: product.rate <= 3.2 ? 10 : 0,
+        purchase: product.name.includes('구매') ? 10 : 0,
         'monthly-rent': product.name.includes('월세') ? 10 : 0,
-        'other': 0
+        other: 0,
       };
       matchScore += purposeBoost[purpose] || 0;
       matchScore = Math.min(100, matchScore);
@@ -1026,7 +1138,7 @@ export const loanHandlers = [
         totalPayment: Math.round(totalPayment),
         paymentRatio: Math.round(paymentRatio * 10) / 10,
         approvalRate: Math.round(approvalRate),
-        matchScore: Math.round(matchScore)
+        matchScore: Math.round(matchScore),
       };
     });
 
@@ -1048,14 +1160,19 @@ export const loanHandlers = [
         pros: [
           item.paymentRatio < maxMonthlyPaymentRatio ? '월상환액 부담 낮음' : '',
           item.product.rate < 3.5 ? '경쟁력 있는 금리' : '',
-          item.matchScore > 80 ? '사용자 맞춤형 상품' : ''
+          item.matchScore > 80 ? '사용자 맞춤형 상품' : '',
         ].filter(Boolean),
         cons: [
           item.paymentRatio >= 35 ? '월상환액 부담 높음' : '',
-          item.product.maxTerm < 240 ? '상환 기간 제한' : ''
+          item.product.maxTerm < 240 ? '상환 기간 제한' : '',
         ].filter(Boolean),
-        bestFor: purpose === 'deposit' ? '전세자금 조달' : purpose === 'purchase' ? '주택 구매' : '자금 운용'
-      }
+        bestFor:
+          purpose === 'deposit'
+            ? '전세자금 조달'
+            : purpose === 'purchase'
+              ? '주택 구매'
+              : '자금 운용',
+      },
     }));
 
     const alternatives = sorted.slice(3, 5).map((item, idx) => ({
@@ -1063,37 +1180,43 @@ export const loanHandlers = [
       productId: item.product.id,
       productName: item.product.name,
       rate: item.product.rate,
-      matchScore: item.matchScore
+      matchScore: item.matchScore,
     }));
 
     const comparisonMatrix = {
-      productIds: recommended.map(r => r.productId),
+      productIds: recommended.map((r) => r.productId),
       metrics: {
-        rate: recommended.map(r => r.rate),
-        monthlyPayment: recommended.map(r => r.analysis.monthlyPayment),
-        totalInterest: recommended.map(r => r.analysis.totalInterest),
-        paymentRatio: recommended.map(r => r.analysis.paymentRatio)
-      }
+        rate: recommended.map((r) => r.rate),
+        monthlyPayment: recommended.map((r) => r.analysis.monthlyPayment),
+        totalInterest: recommended.map((r) => r.analysis.totalInterest),
+        paymentRatio: recommended.map((r) => r.analysis.paymentRatio),
+      },
     };
 
-    const personalizedAdvice = creditScore >= 800 ? 'VIP 고객으로서 최우대 조건 제공 가능합니다' :
-      creditScore >= 700 ? '우대 상품으로 합리적인 금리 제공합니다' :
-      creditScore >= 600 ? '기본 상품으로 안정적인 대출이 가능합니다' :
-      '신용도 개선을 통해 더 좋은 상품 이용이 가능합니다';
+    const personalizedAdvice =
+      creditScore >= 800
+        ? 'VIP 고객으로서 최우대 조건 제공 가능합니다'
+        : creditScore >= 700
+          ? '우대 상품으로 합리적인 금리 제공합니다'
+          : creditScore >= 600
+            ? '기본 상품으로 안정적인 대출이 가능합니다'
+            : '신용도 개선을 통해 더 좋은 상품 이용이 가능합니다';
 
-    return res(ctx.json({
-      userId,
-      userGrade,
-      recommendedProducts: recommended,
-      alternativeProducts: alternatives,
-      comparisonMatrix,
-      personalizedAdvice
-    }));
+    return res(
+      ctx.json({
+        userId,
+        userGrade,
+        recommendedProducts: recommended,
+        alternativeProducts: alternatives,
+        comparisonMatrix,
+        personalizedAdvice,
+      }),
+    );
   }),
 
   // 스트레스 테스트
   rest.post('/api/v1/analysis/stress-test', async (req, res, ctx) => {
-    const body = await req.json() as any;
+    const body = (await req.json()) as any;
     const userId = body.userId || 'user-001';
     const loanAmount = body.loanAmount || 300000000;
     const loanTerm = body.loanTerm || 240;
@@ -1101,11 +1224,11 @@ export const loanHandlers = [
     const currentIncome = body.currentIncome || 5000000;
     const calculatePayment = (amount: number, term: number, rate: number) => {
       const monthlyRate = rate / 12 / 100;
-      return amount * (monthlyRate * Math.pow(1 + monthlyRate, term)) / (Math.pow(1 + monthlyRate, term) - 1);
+      return (amount * (monthlyRate * (1 + monthlyRate) ** term)) / ((1 + monthlyRate) ** term - 1);
     };
 
     const baseMonthlyPayment = calculatePayment(loanAmount, loanTerm, currentRate);
-    const baseTotalInterest = (baseMonthlyPayment * loanTerm) - loanAmount;
+    const baseTotalInterest = baseMonthlyPayment * loanTerm - loanAmount;
     const basePaymentRatio = (baseMonthlyPayment / currentIncome) * 100;
     const baseIsAffordable = basePaymentRatio <= 40;
 
@@ -1116,14 +1239,14 @@ export const loanHandlers = [
       { name: '수입 15% 감소', rateChange: 0, incomeChange: -15 },
       { name: '수입 25% 감소', rateChange: 0, incomeChange: -25 },
       { name: '금리 1.5% + 수입 10% 감소', rateChange: 1.5, incomeChange: -10 },
-      { name: '금리 2% + 수입 20% 감소', rateChange: 2, incomeChange: -20 }
+      { name: '금리 2% + 수입 20% 감소', rateChange: 2, incomeChange: -20 },
     ];
 
-    const stressResults = scenarios_.map(sc => {
+    const stressResults = scenarios_.map((sc) => {
       const newRate = currentRate + sc.rateChange;
       const newIncome = currentIncome * (1 + sc.incomeChange / 100);
       const newMonthlyPayment = calculatePayment(loanAmount, loanTerm, newRate);
-      const newTotalInterest = (newMonthlyPayment * loanTerm) - loanAmount;
+      const newTotalInterest = newMonthlyPayment * loanTerm - loanAmount;
       const newPaymentRatio = (newMonthlyPayment / newIncome) * 100;
       const monthlyPaymentChange = newMonthlyPayment - baseMonthlyPayment;
       const paymentRatioChange = newPaymentRatio - basePaymentRatio;
@@ -1145,8 +1268,8 @@ export const loanHandlers = [
           paymentRatio: Math.round(newPaymentRatio * 10) / 10,
           paymentRatioChange: Math.round(paymentRatioChange * 10) / 10,
           isAffordable,
-          riskLevel
-        }
+          riskLevel,
+        },
       };
     });
 
@@ -1169,49 +1292,58 @@ export const loanHandlers = [
       }
     }
 
-    const mostCriticalScenario = stressResults.reduce((worst: any, curr: any) =>
-      curr.results.paymentRatio > worst.results.paymentRatio ? curr : worst, stressResults[0]);
+    const mostCriticalScenario = stressResults.reduce(
+      (worst: any, curr: any) =>
+        curr.results.paymentRatio > worst.results.paymentRatio ? curr : worst,
+      stressResults[0],
+    );
 
-    const maxMonthlyPaymentIncrease = Math.max(...stressResults.map(s => s.results.monthlyPaymentChange));
-    const maxPaymentRatioIncrease = Math.max(...stressResults.map(s => s.results.paymentRatioChange));
+    const maxMonthlyPaymentIncrease = Math.max(
+      ...stressResults.map((s) => s.results.monthlyPaymentChange),
+    );
+    const maxPaymentRatioIncrease = Math.max(
+      ...stressResults.map((s) => s.results.paymentRatioChange),
+    );
 
     const recommendations = [
       breakEvenRate - currentRate < 2 ? '낮은 금리 인상 한계점, 고정금리 고려' : '현재 조건 안정적',
       basePaymentRatio > 35 ? '미래 수입 감소에 대비 필요' : '상환능력 충분',
-      breakEvenIncome < currentIncome * 0.7 ? '긴급 기금 확보 권장' : '기본 안전 수준'
+      breakEvenIncome < currentIncome * 0.7 ? '긴급 기금 확보 권장' : '기본 안전 수준',
     ];
 
-    return res(ctx.json({
-      userId,
-      baseCase: {
-        rate: currentRate,
-        monthlyPayment: Math.round(baseMonthlyPayment),
-        totalInterest: Math.round(baseTotalInterest),
-        paymentRatio: Math.round(basePaymentRatio * 10) / 10,
-        isAffordable: baseIsAffordable
-      },
-      stressScenarios: stressResults,
-      summary: {
-        mostCriticalScenario: mostCriticalScenario.scenarioName,
-        maxMonthlyPaymentIncrease: Math.round(maxMonthlyPaymentIncrease),
-        maxPaymentRatioIncrease: Math.round(maxPaymentRatioIncrease * 10) / 10,
-        breakEvenRate,
-        breakEvenIncome,
-        recommendations
-      }
-    }));
+    return res(
+      ctx.json({
+        userId,
+        baseCase: {
+          rate: currentRate,
+          monthlyPayment: Math.round(baseMonthlyPayment),
+          totalInterest: Math.round(baseTotalInterest),
+          paymentRatio: Math.round(basePaymentRatio * 10) / 10,
+          isAffordable: baseIsAffordable,
+        },
+        stressScenarios: stressResults,
+        summary: {
+          mostCriticalScenario: mostCriticalScenario.scenarioName,
+          maxMonthlyPaymentIncrease: Math.round(maxMonthlyPaymentIncrease),
+          maxPaymentRatioIncrease: Math.round(maxPaymentRatioIncrease * 10) / 10,
+          breakEvenRate,
+          breakEvenIncome,
+          recommendations,
+        },
+      }),
+    );
   }),
 
   // 대출 비교 분석
   rest.post('/api/v1/analysis/loan-comparison', async (req, res, ctx) => {
-    const body = await req.json() as any;
+    const body = (await req.json()) as any;
     const userId = body.userId || 'user-001';
     const loanAmount = body.loanAmount || 300000000;
     const options = body.options || [];
 
     const calculatePayment = (amount: number, term: number, rate: number) => {
       const monthlyRate = rate / 12 / 100;
-      return amount * (monthlyRate * Math.pow(1 + monthlyRate, term)) / (Math.pow(1 + monthlyRate, term) - 1);
+      return (amount * (monthlyRate * (1 + monthlyRate) ** term)) / ((1 + monthlyRate) ** term - 1);
     };
 
     const results = options.map((opt: any) => {
@@ -1226,26 +1358,35 @@ export const loanHandlers = [
       const costPerYear = costPerMonth * 12;
       const avgAnnualCost = totalCost / (opt.term / 12);
 
-      const rateRiskScore = Math.round((opt.rate * 10) + (opt.term > 240 ? 10 : 0));
+      const rateRiskScore = Math.round(opt.rate * 10 + (opt.term > 240 ? 10 : 0));
       const affordabilityRisk = paymentRatio > 40 ? 100 : Math.round(paymentRatio * 2.5);
       const creditImpact = paymentRatio > 35 ? 'high' : paymentRatio > 25 ? 'medium' : 'low';
 
-      const earlyPayoffCost = (opt.earlyPayoffPenalty || 0) * loanAmount / 100;
+      const earlyPayoffCost = ((opt.earlyPayoffPenalty || 0) * loanAmount) / 100;
       const raiseRateScenario = {
         newPayment: Math.round(calculatePayment(loanAmount, opt.term, opt.rate + 1.5)),
-        newTotalInterest: Math.round((calculatePayment(loanAmount, opt.term, opt.rate + 1.5) * opt.term) - loanAmount)
+        newTotalInterest: Math.round(
+          calculatePayment(loanAmount, opt.term, opt.rate + 1.5) * opt.term - loanAmount,
+        ),
       };
       const lowIncomeScenario = {
         affordable: paymentRatio <= 50,
-        riskLevel: paymentRatio > 50 ? 'critical' : paymentRatio > 40 ? 'high' : 'acceptable'
+        riskLevel: paymentRatio > 50 ? 'critical' : paymentRatio > 40 ? 'high' : 'acceptable',
       };
 
-      const costScore = Math.max(0, 100 - (totalCost / 100000000));
-      const paymentScore = Math.max(0, 100 - (paymentRatio * 2));
+      const costScore = Math.max(0, 100 - totalCost / 100000000);
+      const paymentScore = Math.max(0, 100 - paymentRatio * 2);
       const termScore = opt.term <= 240 ? 100 : 80;
-      const overallScore = Math.round((costScore * 0.4) + (paymentScore * 0.35) + (termScore * 0.25));
+      const overallScore = Math.round(costScore * 0.4 + paymentScore * 0.35 + termScore * 0.25);
 
-      const recommendation = overallScore >= 80 ? 'best' : overallScore >= 70 ? 'good' : overallScore >= 60 ? 'acceptable' : 'not-recommended';
+      const recommendation =
+        overallScore >= 80
+          ? 'best'
+          : overallScore >= 70
+            ? 'good'
+            : overallScore >= 60
+              ? 'acceptable'
+              : 'not-recommended';
 
       return {
         rank: 0,
@@ -1259,26 +1400,26 @@ export const loanHandlers = [
           totalInterest: Math.round(totalInterest),
           totalCost: Math.round(totalCost),
           paymentRatio: Math.round(paymentRatio * 10) / 10,
-          costRank: 0
+          costRank: 0,
         },
         timeValueMetrics: {
           presentValue: Math.round(presentValue),
           costPerMonth: Math.round(costPerMonth),
           costPerYear: Math.round(costPerYear),
-          avgAnnualCost: Math.round(avgAnnualCost)
+          avgAnnualCost: Math.round(avgAnnualCost),
         },
         riskMetrics: {
           rateRiskScore,
           affordabilityRisk,
-          creditImpact
+          creditImpact,
         },
         conditionalAnalysis: {
           earlyPayoffCost: Math.round(earlyPayoffCost),
           raiseRateScenario,
-          lowIncomeScenario
+          lowIncomeScenario,
         },
         overallScore,
-        recommendation
+        recommendation,
       };
     });
 
@@ -1287,7 +1428,9 @@ export const loanHandlers = [
       item.rank = idx + 1;
     });
 
-    const costSorted = [...results].sort((a: any, b: any) => a.financialMetrics.totalCost - b.financialMetrics.totalCost);
+    const costSorted = [...results].sort(
+      (a: any, b: any) => a.financialMetrics.totalCost - b.financialMetrics.totalCost,
+    );
     costSorted.forEach((item: any, idx: number) => {
       const original = results.find((r: any) => r.optionId === item.optionId);
       if (original) original.financialMetrics.costRank = idx + 1;
@@ -1298,8 +1441,12 @@ export const loanHandlers = [
     const worstOption = sorted[sorted.length - 1];
 
     const savings = {
-      vsSecondBest: secondBest ? bestOption.financialMetrics.totalCost - secondBest.financialMetrics.totalCost : 0,
-      vsWorst: worstOption ? bestOption.financialMetrics.totalCost - worstOption.financialMetrics.totalCost : 0
+      vsSecondBest: secondBest
+        ? bestOption.financialMetrics.totalCost - secondBest.financialMetrics.totalCost
+        : 0,
+      vsWorst: worstOption
+        ? bestOption.financialMetrics.totalCost - worstOption.financialMetrics.totalCost
+        : 0,
     };
 
     const metrics = ['월상환액', '총이자', '수수료', '부담도(%)'];
@@ -1307,32 +1454,37 @@ export const loanHandlers = [
       r.financialMetrics.monthlyPayment,
       r.financialMetrics.totalInterest,
       r.financialMetrics.totalCost - r.financialMetrics.totalInterest,
-      r.financialMetrics.paymentRatio
+      r.financialMetrics.paymentRatio,
     ]);
     const winner = [0, 0, 0, 0];
     metrics.forEach((_m, idx) => {
-      winner[idx] = values.findIndex((v: any[]) => v[idx] === Math.min(...values.map((vv: any[]) => vv[idx])));
+      winner[idx] = values.findIndex(
+        (v: any[]) => v[idx] === Math.min(...values.map((vv: any[]) => vv[idx])),
+      );
     });
 
-    const personalAdvice = bestOption.overallScore >= 80 ?
-      `최선의 선택: ${bestOption.optionId}는 종합적으로 가장 유리한 옵션입니다` :
-      `고려사항: 각 옵션의 장단점을 신중히 검토하세요`;
+    const personalAdvice =
+      bestOption.overallScore >= 80
+        ? `최선의 선택: ${bestOption.optionId}는 종합적으로 가장 유리한 옵션입니다`
+        : `고려사항: 각 옵션의 장단점을 신중히 검토하세요`;
 
-    return res(ctx.json({
-      userId,
-      loanAmount,
-      comparisonResults: sorted,
-      bestOption: {
-        optionId: bestOption.optionId,
-        reason: `${bestOption.optionId}는 총점 ${bestOption.overallScore}점으로 최고의 선택입니다`,
-        savings
-      },
-      comparisonMatrix: {
-        metrics,
-        values,
-        winner
-      },
-      personalAdvice
-    }));
+    return res(
+      ctx.json({
+        userId,
+        loanAmount,
+        comparisonResults: sorted,
+        bestOption: {
+          optionId: bestOption.optionId,
+          reason: `${bestOption.optionId}는 총점 ${bestOption.overallScore}점으로 최고의 선택입니다`,
+          savings,
+        },
+        comparisonMatrix: {
+          metrics,
+          values,
+          winner,
+        },
+        personalAdvice,
+      }),
+    );
   }),
 ];

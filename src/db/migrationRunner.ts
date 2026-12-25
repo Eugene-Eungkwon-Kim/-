@@ -52,16 +52,22 @@ export function validateMigrationsIntegrity(migrationsDir: string): MigrationInt
     if (seenVersions.has(migration.version)) {
       issues.push({
         version: migration.version,
-        message: `Duplicate migration version ${migration.version} (${migration.filename})`
+        message: `Duplicate migration version ${migration.version} (${migration.filename})`,
       });
     }
     seenVersions.add(migration.version);
 
     if (migration.up.length === 0) {
-      issues.push({ version: migration.version, message: `${migration.filename} has an empty UP section` });
+      issues.push({
+        version: migration.version,
+        message: `${migration.filename} has an empty UP section`,
+      });
     }
     if (migration.down.length === 0) {
-      issues.push({ version: migration.version, message: `${migration.filename} has an empty DOWN section` });
+      issues.push({
+        version: migration.version,
+        message: `${migration.filename} has an empty DOWN section`,
+      });
     }
   }
 
@@ -81,7 +87,7 @@ function translateSqliteToPostgres(sql: string): string {
   // datetime('now') → to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')
   out = out.replace(
     /\(datetime\('now'\)\)/g,
-    "(to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'))"
+    "(to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'))",
   );
   // REAL → DOUBLE PRECISION
   out = out.replace(/\bREAL\b/g, 'DOUBLE PRECISION');
@@ -110,7 +116,7 @@ export async function getAppliedVersionsAsync(client: PoolClient): Promise<Set<s
 
 export async function applyMigrationsAsync(
   client: PoolClient,
-  migrationsDir: string
+  migrationsDir: string,
 ): Promise<string[]> {
   await ensureMigrationsTableAsync(client);
   const migrations = loadMigrations(migrationsDir);
@@ -124,10 +130,10 @@ export async function applyMigrationsAsync(
       await client.query('BEGIN');
       const translatedSql = translateSqliteToPostgres(migration.up);
       await client.query(translatedSql);
-      await client.query(
-        'INSERT INTO schema_migrations (version, filename) VALUES ($1, $2)',
-        [migration.version, migration.filename]
-      );
+      await client.query('INSERT INTO schema_migrations (version, filename) VALUES ($1, $2)', [
+        migration.version,
+        migration.filename,
+      ]);
       await client.query('COMMIT');
       newlyApplied.push(migration.version);
     } catch (error) {
@@ -145,11 +151,11 @@ export async function applyMigrationsAsync(
  */
 export async function rollbackLastMigrationAsync(
   client: PoolClient,
-  migrationsDir: string
+  migrationsDir: string,
 ): Promise<string | null> {
   await ensureMigrationsTableAsync(client);
   const lastResult = await client.query(
-    'SELECT version, filename FROM schema_migrations ORDER BY version DESC LIMIT 1'
+    'SELECT version, filename FROM schema_migrations ORDER BY version DESC LIMIT 1',
   );
   const lastRow = lastResult.rows[0] as { version: string; filename: string } | undefined;
 
@@ -179,13 +185,13 @@ export async function rollbackLastMigrationAsync(
  */
 export async function getMigrationStatusAsync(
   client: PoolClient,
-  migrationsDir: string
+  migrationsDir: string,
 ): Promise<{ version: string; filename: string; applied: boolean }[]> {
   const applied = await getAppliedVersionsAsync(client);
   return loadMigrations(migrationsDir).map((m) => ({
     version: m.version,
     filename: m.filename,
-    applied: applied.has(m.version)
+    applied: applied.has(m.version),
   }));
 }
 
@@ -196,7 +202,7 @@ export async function getMigrationStatusAsync(
  */
 export async function dryRunMigrationsAsync(
   client: PoolClient,
-  migrationsDir: string
+  migrationsDir: string,
 ): Promise<DryRunResult> {
   const migrations = loadMigrations(migrationsDir);
   const wouldApply: string[] = [];
@@ -213,13 +219,19 @@ export async function dryRunMigrationsAsync(
         await client.query(translateSqliteToPostgres(migration.up));
         wouldApply.push(migration.version);
       } catch (error) {
-        errors.push({ version: migration.version, message: error instanceof Error ? error.message : String(error) });
+        errors.push({
+          version: migration.version,
+          message: error instanceof Error ? error.message : String(error),
+        });
         throw error;
       }
     }
   } catch (error) {
     if (errors.length === 0) {
-      errors.push({ version: 'unknown', message: error instanceof Error ? error.message : String(error) });
+      errors.push({
+        version: 'unknown',
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
   } finally {
     // dry-run이므로 성공 여부와 무관하게 항상 롤백

@@ -4,7 +4,7 @@
  * 운영과 동일한 형태의 데이터를 만든다.
  */
 
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
 import fs from 'node:fs';
 import { createDatabase } from '../src/db/connection';
 import { UserRepository } from '../src/repositories/UserRepository';
@@ -33,7 +33,7 @@ const alice = users.register({
   dateOfBirth: '1990-05-15',
   contact: { phone: '010-1111-2222', address: { city: 'Seoul', country: 'KR' } },
   creditProfile: { score: 780 },
-  financialSnapshot: { monthlyIncome: 6000000 }
+  financialSnapshot: { monthlyIncome: 6000000 },
 });
 
 const bob = users.register({
@@ -42,7 +42,7 @@ const bob = users.register({
   password: 'bob-password-123',
   contact: { phone: '010-3333-4444', address: {} },
   creditProfile: { score: 650 },
-  financialSnapshot: { monthlyIncome: 4000000 }
+  financialSnapshot: { monthlyIncome: 4000000 },
 });
 
 const loan = await loans.registerLoan({
@@ -51,15 +51,30 @@ const loan = await loans.registerLoan({
   originalAmount: 10000000,
   interestRate: 4.5,
   termMonths: 60,
-  startDate: '2026-01-01'
+  startDate: '2026-01-01',
 });
 loans.recordPayment(loan.id, { paymentDate: '2026-02-01', principal: 150000, interest: 37500 });
 loans.recordPayment(loan.id, { paymentDate: '2026-03-01', principal: 150000, interest: 36900 });
 
-txns.recordTransaction({ userId: alice.id, transactionType: 'deposit', amount: 1000000, occurredAt: '2026-01-10' });
-txns.recordTransaction({ userId: alice.id, transactionType: 'withdrawal', amount: 200000, occurredAt: '2026-02-05' });
+txns.recordTransaction({
+  userId: alice.id,
+  transactionType: 'deposit',
+  amount: 1000000,
+  occurredAt: '2026-01-10',
+});
+txns.recordTransaction({
+  userId: alice.id,
+  transactionType: 'withdrawal',
+  amount: 200000,
+  occurredAt: '2026-02-05',
+});
 // bob 소득(400만)의 50% 초과 → flagged 경로
-txns.recordTransaction({ userId: bob.id, transactionType: 'deposit', amount: 3000000, occurredAt: '2026-03-01' });
+txns.recordTransaction({
+  userId: bob.id,
+  transactionType: 'deposit',
+  amount: 3000000,
+  occurredAt: '2026-03-01',
+});
 
 audit.log({
   userId: alice.id,
@@ -70,7 +85,7 @@ audit.log({
   changesAfter: null,
   metadataIp: '203.0.113.7',
   status: 'success',
-  errorMessage: null
+  errorMessage: null,
 });
 
 console.log(`원본 DB 생성 완료: ${dbPath}`);

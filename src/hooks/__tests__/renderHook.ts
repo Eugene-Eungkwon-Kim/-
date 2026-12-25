@@ -23,11 +23,12 @@ export interface RenderHookResult<TResult, TProps> {
 
 export function renderHook<TResult, TProps extends object = Record<string, never>>(
   callback: (props: TProps) => TResult,
-  options: { initialProps?: TProps } = {}
+  options: { initialProps?: TProps } = {},
 ): RenderHookResult<TResult, TProps> {
   const result = { current: undefined as TResult };
   let currentProps = (options.initialProps ?? ({} as TProps)) as TProps;
 
+  // biome-ignore lint/correctness/noComponentHookFactories: 호출마다 새 루트에 한 번 마운트하는 테스트 도우미다.
   function Probe(props: TProps): ReactElement | null {
     result.current = callback(props);
     return null;
@@ -55,6 +56,6 @@ export function renderHook<TResult, TProps extends object = Record<string, never
         root.unmount();
       });
       container.remove();
-    }
+    },
   };
 }

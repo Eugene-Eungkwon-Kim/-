@@ -1,32 +1,47 @@
 import type { Pool } from 'pg';
-import { IntegrityChecker, IntegrityCheckResult } from '../repositories/IntegrityChecker';
-import { BackupManager, PruneResult, shouldRunBackup } from '../repositories/BackupManager';
-import { BackupRecord } from '../types/backup';
-import { ServiceResult, toServiceResultAsync } from './errorMapping';
+import { IntegrityChecker, type IntegrityCheckResult } from '../repositories/IntegrityChecker';
+import { BackupManager, type PruneResult, shouldRunBackup } from '../repositories/BackupManager';
+import type { BackupRecord } from '../types/backup';
+import { type ServiceResult, toServiceResultAsync } from './errorMapping';
 import { NotificationRepository } from '../repositories/NotificationRepository';
 import type { PruneNotificationsResult } from '../types/notification';
 
-export async function runIntegrityCheck(pool: Pool, asOfDate: string): Promise<ServiceResult<IntegrityCheckResult[]>> {
+export async function runIntegrityCheck(
+  pool: Pool,
+  asOfDate: string,
+): Promise<ServiceResult<IntegrityCheckResult[]>> {
   return toServiceResultAsync(async () => new IntegrityChecker(pool).runFullCheck(asOfDate));
 }
 
-export async function createBackup(pool: Pool, backupDir: string): Promise<ServiceResult<BackupRecord>> {
+export async function createBackup(
+  pool: Pool,
+  backupDir: string,
+): Promise<ServiceResult<BackupRecord>> {
   return toServiceResultAsync(async () => new BackupManager(pool, backupDir).createFullBackup());
 }
 
-export async function listBackups(pool: Pool, backupDir: string): Promise<ServiceResult<BackupRecord[]>> {
+export async function listBackups(
+  pool: Pool,
+  backupDir: string,
+): Promise<ServiceResult<BackupRecord[]>> {
   return toServiceResultAsync(async () => new BackupManager(pool, backupDir).listBackups());
 }
 
-export async function verifyBackup(pool: Pool, backupDir: string, backupId: string): Promise<ServiceResult<boolean>> {
-  return toServiceResultAsync(async () => new BackupManager(pool, backupDir).verifyBackup(backupId));
+export async function verifyBackup(
+  pool: Pool,
+  backupDir: string,
+  backupId: string,
+): Promise<ServiceResult<boolean>> {
+  return toServiceResultAsync(async () =>
+    new BackupManager(pool, backupDir).verifyBackup(backupId),
+  );
 }
 
 export async function checkBackupDue(
   pool: Pool,
   backupDir: string,
   intervalHours: number,
-  now: string
+  now: string,
 ): Promise<ServiceResult<boolean>> {
   return toServiceResultAsync(async () => {
     const backups = await new BackupManager(pool, backupDir).listBackups();
@@ -39,9 +54,11 @@ export async function pruneOldBackups(
   pool: Pool,
   backupDir: string,
   retentionDays: number,
-  now: string
+  now: string,
 ): Promise<ServiceResult<PruneResult>> {
-  return toServiceResultAsync(async () => new BackupManager(pool, backupDir).pruneExpiredBackups(retentionDays, now));
+  return toServiceResultAsync(async () =>
+    new BackupManager(pool, backupDir).pruneExpiredBackups(retentionDays, now),
+  );
 }
 
 /**
@@ -51,7 +68,9 @@ export async function pruneOldBackups(
 export async function pruneOldNotifications(
   pool: Pool,
   retentionDays: number,
-  now: string
+  now: string,
 ): Promise<ServiceResult<PruneNotificationsResult>> {
-  return toServiceResultAsync(async () => new NotificationRepository(pool).pruneOldNotifications(retentionDays, now));
+  return toServiceResultAsync(async () =>
+    new NotificationRepository(pool).pruneOldNotifications(retentionDays, now),
+  );
 }

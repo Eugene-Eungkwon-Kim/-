@@ -11,13 +11,13 @@ import type { StreamStatus } from '../hooks/useNotificationStream';
 const SEVERITY_COLOR: Record<NotificationRecord['severity'], string> = {
   critical: '#c2371f',
   warning: '#b4690e',
-  resolved: '#1b7f5a'
+  resolved: '#1b7f5a',
 };
 
 const SEVERITY_LABEL: Record<NotificationRecord['severity'], string> = {
   critical: '위험',
   warning: '경고',
-  resolved: '해소'
+  resolved: '해소',
 };
 
 const STATUS_HINT: Record<StreamStatus, string> = {
@@ -25,7 +25,7 @@ const STATUS_HINT: Record<StreamStatus, string> = {
   connecting: '연결 중…',
   open: '실시간 연결됨',
   retrying: '재연결 중…',
-  stopped: '연결 종료됨'
+  stopped: '연결 종료됨',
 };
 
 export interface NotificationBellProps {
@@ -35,7 +35,12 @@ export interface NotificationBellProps {
   onMarkRead: (id: string) => void;
 }
 
-export default function NotificationBell({ notifications, unreadCount, status, onMarkRead }: NotificationBellProps) {
+export default function NotificationBell({
+  notifications,
+  unreadCount,
+  status,
+  onMarkRead,
+}: NotificationBellProps) {
   return (
     <section style={{ border: '1px solid #ddd', borderRadius: 8, padding: 16, marginTop: 24 }}>
       <header style={{ display: 'flex', alignItems: 'baseline', gap: 12, marginBottom: 12 }}>
@@ -43,6 +48,7 @@ export default function NotificationBell({ notifications, unreadCount, status, o
           알림
           {unreadCount > 0 && (
             <span
+              role="img"
               aria-label={`읽지 않은 알림 ${unreadCount}건`}
               style={{
                 marginLeft: 8,
@@ -50,7 +56,7 @@ export default function NotificationBell({ notifications, unreadCount, status, o
                 color: '#fff',
                 borderRadius: 999,
                 padding: '1px 8px',
-                fontSize: '0.75rem'
+                fontSize: '0.75rem',
               }}
             >
               {unreadCount}
@@ -74,15 +80,21 @@ export default function NotificationBell({ notifications, unreadCount, status, o
                 background: n.readAt ? 'transparent' : '#f6f8fb',
                 display: 'flex',
                 justifyContent: 'space-between',
-                gap: 12
+                gap: 12,
               }}
             >
               <span style={{ fontSize: '0.875rem' }}>
-                <strong style={{ color: SEVERITY_COLOR[n.severity] }}>{SEVERITY_LABEL[n.severity]}</strong>
+                <strong style={{ color: SEVERITY_COLOR[n.severity] }}>
+                  {SEVERITY_LABEL[n.severity]}
+                </strong>
                 {` · ${n.metric} = ${n.value} (기준 ${n.threshold}) · ${n.snapshotDate}`}
               </span>
               {!n.readAt && (
-                <button type="button" onClick={() => onMarkRead(n.id)} style={{ fontSize: '0.75rem' }}>
+                <button
+                  type="button"
+                  onClick={() => onMarkRead(n.id)}
+                  style={{ fontSize: '0.75rem' }}
+                >
                   읽음
                 </button>
               )}

@@ -34,17 +34,16 @@ export class RefreshTokenRepository {
 
     await this.pool.query(
       'INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)',
-      [randomUUID(), userId, hashToken(token), expiresAt]
+      [randomUUID(), userId, hashToken(token), expiresAt],
     );
 
     return { token, expiresAt };
   }
 
   async verify(token: string): Promise<VerifiedRefreshToken | null> {
-    const result = await this.pool.query(
-      'SELECT * FROM refresh_tokens WHERE token_hash = $1',
-      [hashToken(token)]
-    );
+    const result = await this.pool.query('SELECT * FROM refresh_tokens WHERE token_hash = $1', [
+      hashToken(token),
+    ]);
     const row = result.rows[0] as RefreshTokenRow | undefined;
 
     if (!row || row.revoked_at) return null;
@@ -61,7 +60,7 @@ export class RefreshTokenRepository {
   async revoke(token: string): Promise<VerifiedRefreshToken | null> {
     const result = await this.pool.query(
       'UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE token_hash = $1 RETURNING user_id',
-      [hashToken(token)]
+      [hashToken(token)],
     );
 
     const row = result.rows[0] as { user_id: string } | undefined;

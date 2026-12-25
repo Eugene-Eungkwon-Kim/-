@@ -17,10 +17,11 @@ export async function simulateCreditScore(input: any): Promise<any> {
     ideal: { paymentSuccess: 100, debtChangeRate: -1 },
     normal: { paymentSuccess: 90, debtChangeRate: -0.5 },
     risky: { paymentSuccess: 70, debtChangeRate: 0.5 },
-    crisis: { paymentSuccess: 50, debtChangeRate: 1.5 }
+    crisis: { paymentSuccess: 50, debtChangeRate: 1.5 },
   };
 
-  const defaults = scenarioDefaults[scenario as keyof typeof scenarioDefaults] || scenarioDefaults.normal;
+  const defaults =
+    scenarioDefaults[scenario as keyof typeof scenarioDefaults] || scenarioDefaults.normal;
   const paymentSuccess = params.paymentSuccess ?? defaults.paymentSuccess;
   const debtChangeRate = params.debtChangeRate ?? defaults.debtChangeRate;
   const inquiryFrequency = params.inquiryFrequency ?? 2;
@@ -45,7 +46,12 @@ export async function simulateCreditScore(input: any): Promise<any> {
     let scoreChange = 0;
     let debtChange = debtChangeRate;
 
-    const paymentSuccess_ = scenario === 'ideal' ? true : scenario === 'crisis' ? false : Math.random() * 100 < paymentSuccess;
+    const paymentSuccess_ =
+      scenario === 'ideal'
+        ? true
+        : scenario === 'crisis'
+          ? false
+          : Math.random() * 100 < paymentSuccess;
     if (paymentSuccess_) {
       monthScore += 5;
       events.push('결제 성공');
@@ -66,7 +72,8 @@ export async function simulateCreditScore(input: any): Promise<any> {
       events.push(`신용조회 ${inquiries}회`);
     }
 
-    const volatility = scenario === 'ideal' || scenario === 'crisis' ? 0 : (Math.random() - 0.5) * 10;
+    const volatility =
+      scenario === 'ideal' || scenario === 'crisis' ? 0 : (Math.random() - 0.5) * 10;
     monthScore += volatility;
 
     monthScore = Math.max(300, Math.min(999, Math.round(monthScore)));
@@ -80,12 +87,18 @@ export async function simulateCreditScore(input: any): Promise<any> {
       grade: getGrade(monthScore),
       debtChange: Math.round(debtChange * 10) / 10,
       events,
-      scoreChange
+      scoreChange,
     });
   }
 
-  const bestMonth = results.reduce((best: any, r: any) => (r.score > best.score ? r : best), results[0]);
-  const worstMonth = results.reduce((worst: any, r: any) => (r.score < worst.score ? r : worst), results[0]);
+  const bestMonth = results.reduce(
+    (best: any, r: any) => (r.score > best.score ? r : best),
+    results[0],
+  );
+  const worstMonth = results.reduce(
+    (worst: any, r: any) => (r.score < worst.score ? r : worst),
+    results[0],
+  );
   const averageScore = Math.round(scores.reduce((a: number, b: number) => a + b) / scores.length);
   const finalScoreChange = score - currentScore;
 
@@ -98,7 +111,7 @@ export async function simulateCreditScore(input: any): Promise<any> {
   const recommendations = [
     trend === 'declining' ? '신용도 회복에 집중하세요' : '현재 추세를 유지하세요',
     riskLevel === 'high' ? '우발적 부채 발생 자제' : '신용도 관리 지속',
-    score < 700 ? '정기적인 신용보험료 검토' : '우수 고객 혜택 활용'
+    score < 700 ? '정기적인 신용보험료 검토' : '우수 고객 혜택 활용',
   ];
 
   return {
@@ -115,8 +128,8 @@ export async function simulateCreditScore(input: any): Promise<any> {
       worstMonth,
       averageScore,
       trend,
-      riskLevel
+      riskLevel,
     },
-    recommendations
+    recommendations,
   };
 }

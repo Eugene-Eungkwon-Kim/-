@@ -5,14 +5,14 @@ import { initializeTestDatabase, cleanupTestDatabase } from '@db/__tests__/testD
 import {
   translateSqliteDdlToPostgres,
   findSqliteArtifacts,
-  generatePostgresSchema
+  generatePostgresSchema,
 } from '../pgSchemaGenerator';
 import {
   escapePgLiteral,
   listUserTables,
   sortTablesByForeignKeys,
   exportTableInserts,
-  exportDatabaseInserts
+  exportDatabaseInserts,
 } from '../pgDataExporter';
 import { UserRepository } from '../../../repositories/UserRepository';
 
@@ -42,7 +42,7 @@ describe('PostgreSQL 스키마 변환 (pgSchemaGenerator)', () => {
         '  user_id TEXT NOT NULL REFERENCES users(id),',
         "  status TEXT NOT NULL CHECK (status IN ('a', 'b')),",
         '  amount INTEGER',
-        ');'
+        ');',
       ].join('\n');
       expect(translateSqliteDdlToPostgres(sql)).toBe(sql);
     });
@@ -52,7 +52,9 @@ describe('PostgreSQL 스키마 변환 (pgSchemaGenerator)', () => {
     it('SQLite 전용 구문을 감지한다', () => {
       expect(findSqliteArtifacts("DEFAULT (datetime('now'))")).toContain("datetime('now')");
       expect(findSqliteArtifacts('rate REAL')).toContain('REAL');
-      expect(findSqliteArtifacts('id INTEGER PRIMARY KEY AUTOINCREMENT')).toContain('AUTOINCREMENT');
+      expect(findSqliteArtifacts('id INTEGER PRIMARY KEY AUTOINCREMENT')).toContain(
+        'AUTOINCREMENT',
+      );
     });
 
     it('호환 구문에서는 빈 배열을 반환한다', () => {
@@ -68,7 +70,15 @@ describe('PostgreSQL 스키마 변환 (pgSchemaGenerator)', () => {
 
     it('핵심 테이블이 모두 포함된다', () => {
       const schema = generatePostgresSchema(MIGRATIONS_DIR);
-      for (const table of ['users', 'loans', 'loan_payments', 'transactions', 'financial_snapshots', 'refresh_tokens', 'audit_logs']) {
+      for (const table of [
+        'users',
+        'loans',
+        'loan_payments',
+        'transactions',
+        'financial_snapshots',
+        'refresh_tokens',
+        'audit_logs',
+      ]) {
         expect(schema, `${table} 테이블이 스키마에 있어야 함`).toContain(`CREATE TABLE ${table}`);
       }
     });
@@ -96,8 +106,7 @@ describe('PostgreSQL 데이터 내보내기 (pgDataExporter)', () => {
   let pool: Pool;
 
   beforeEach(async () => {
-    process.env.ENCRYPTION_KEY =
-      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'; // gitleaks:allow
     pool = await initializeTestDatabase();
   });
 
@@ -160,7 +169,7 @@ describe('PostgreSQL 데이터 내보내기 (pgDataExporter)', () => {
         email: "o'brien@example.com",
         name: "O'Brien",
         password: 'test-password-123',
-        contact: { address: {} }
+        contact: { address: {} },
       });
 
       const inserts = await exportTableInserts(pool, 'users');
@@ -180,7 +189,7 @@ describe('PostgreSQL 데이터 내보내기 (pgDataExporter)', () => {
         email: 'export@example.com',
         name: 'Export User',
         password: 'test-password-123',
-        contact: { address: {} }
+        contact: { address: {} },
       });
 
       const script = await exportDatabaseInserts(pool);

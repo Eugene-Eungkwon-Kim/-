@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { SnapshotNotFoundError } from './errors';
-import {
+import type {
   FinancialSnapshotRecord,
   MetricEvaluation,
   PerformanceComparison,
@@ -10,7 +10,7 @@ import {
   TrendAnalysis,
   TrendDirection,
   TrendMetric,
-  TrendPoint
+  TrendPoint,
 } from '../types/financialSnapshot';
 
 export interface SnapshotRow {
@@ -43,7 +43,7 @@ function mapRow(row: SnapshotRow): FinancialSnapshotRecord {
     riskScore: row.risk_score,
     riskLevel: row.risk_level,
     probabilityOfDefault: row.probability_of_default,
-    createdAt: row.created_at
+    createdAt: row.created_at,
   };
 }
 
@@ -51,14 +51,14 @@ const METRIC_COLUMNS: Record<TrendMetric, string> = {
   creditScore: 'credit_score',
   financialHealthScore: 'financial_health_score',
   riskScore: 'risk_score',
-  monthlySurplus: 'monthly_surplus'
+  monthlySurplus: 'monthly_surplus',
 };
 
 const HIGHER_IS_BETTER: Record<TrendMetric, boolean> = {
   creditScore: true,
   financialHealthScore: true,
   monthlySurplus: true,
-  riskScore: false
+  riskScore: false,
 };
 
 interface ThresholdRule {
@@ -77,7 +77,7 @@ const THRESHOLD_RULES: ThresholdRule[] = [
     warningThreshold: 600,
     criticalThreshold: 500,
     isWarning: (v) => v < 600,
-    isCritical: (v) => v < 500
+    isCritical: (v) => v < 500,
   },
   {
     metric: 'financialHealthScore',
@@ -85,7 +85,7 @@ const THRESHOLD_RULES: ThresholdRule[] = [
     warningThreshold: 40,
     criticalThreshold: 20,
     isWarning: (v) => v < 40,
-    isCritical: (v) => v < 20
+    isCritical: (v) => v < 20,
   },
   {
     metric: 'riskScore',
@@ -93,7 +93,7 @@ const THRESHOLD_RULES: ThresholdRule[] = [
     warningThreshold: 60,
     criticalThreshold: 80,
     isWarning: (v) => v > 60,
-    isCritical: (v) => v > 80
+    isCritical: (v) => v > 80,
   },
   {
     metric: 'debtToIncomeRatio',
@@ -101,8 +101,8 @@ const THRESHOLD_RULES: ThresholdRule[] = [
     warningThreshold: 0.5,
     criticalThreshold: 0.8,
     isWarning: (v) => v > 0.5,
-    isCritical: (v) => v > 0.8
-  }
+    isCritical: (v) => v > 0.8,
+  },
 ];
 
 /**
@@ -118,13 +118,31 @@ export function evaluateSnapshotThresholds(row: SnapshotRow): MetricEvaluation[]
   return THRESHOLD_RULES.map((rule) => {
     const value = row[rule.column] as number;
     if (rule.isCritical(value)) {
-      return { metric: rule.metric, value, threshold: rule.criticalThreshold, severity: 'critical' as const, date: row.snapshot_date };
+      return {
+        metric: rule.metric,
+        value,
+        threshold: rule.criticalThreshold,
+        severity: 'critical' as const,
+        date: row.snapshot_date,
+      };
     }
     if (rule.isWarning(value)) {
-      return { metric: rule.metric, value, threshold: rule.warningThreshold, severity: 'warning' as const, date: row.snapshot_date };
+      return {
+        metric: rule.metric,
+        value,
+        threshold: rule.warningThreshold,
+        severity: 'warning' as const,
+        date: row.snapshot_date,
+      };
     }
     // 정상 지표는 "여기를 넘으면 경고"인 값을 임계값으로 함께 보고한다.
-    return { metric: rule.metric, value, threshold: rule.warningThreshold, severity: 'ok' as const, date: row.snapshot_date };
+    return {
+      metric: rule.metric,
+      value,
+      threshold: rule.warningThreshold,
+      severity: 'ok' as const,
+      date: row.snapshot_date,
+    };
   });
 }
 
@@ -163,17 +181,20 @@ export class FinancialSnapshotRepository {
         input.monthlySurplus,
         input.riskScore,
         input.riskLevel,
-        input.probabilityOfDefault
-      ]
+        input.probabilityOfDefault,
+      ],
     );
 
     return this.getSnapshotByDateOrThrow(input.userId, input.snapshotDate);
   }
 
-  async getSnapshotByDate(userId: string, snapshotDate: string): Promise<FinancialSnapshotRecord | null> {
+  async getSnapshotByDate(
+    userId: string,
+    snapshotDate: string,
+  ): Promise<FinancialSnapshotRecord | null> {
     const result = await this.pool.query(
       'SELECT * FROM financial_snapshots WHERE user_id = $1 AND snapshot_date = $2',
-      [userId, snapshotDate]
+      [userId, snapshotDate],
     );
     const row = result.rows[0] as SnapshotRow | undefined;
     return row ? mapRow(row) : null;
@@ -197,7 +218,7 @@ export class FinancialSnapshotRepository {
 
     const result = await this.pool.query(
       `SELECT * FROM financial_snapshots WHERE ${conditions.join(' AND ')} ORDER BY snapshot_date ASC`,
-      params
+      params,
     );
 
     return (result.rows as SnapshotRow[]).map(mapRow);
@@ -207,7 +228,7 @@ export class FinancialSnapshotRepository {
     const column = METRIC_COLUMNS[metric];
     const result = await this.pool.query(
       `SELECT snapshot_date as date, ${column} as value FROM financial_snapshots WHERE user_id = $1 ORDER BY snapshot_date ASC`,
-      [userId]
+      [userId],
     );
     const rows = result.rows as { date: string; value: number }[];
 
@@ -235,7 +256,7 @@ export class FinancialSnapshotRepository {
   async getLatestSnapshotRow(userId: string): Promise<SnapshotRow | null> {
     const result = await this.pool.query(
       'SELECT * FROM financial_snapshots WHERE user_id = $1 ORDER BY snapshot_date DESC LIMIT 1',
-      [userId]
+      [userId],
     );
     return (result.rows[0] as SnapshotRow | undefined) ?? null;
   }
@@ -251,11 +272,15 @@ export class FinancialSnapshotRepository {
         date: e.date,
         value: e.value,
         threshold: e.threshold,
-        severity: e.severity as 'warning' | 'critical'
+        severity: e.severity as 'warning' | 'critical',
       }));
   }
 
-  async comparePerformance(userId: string, fromDate: string, toDate: string): Promise<PerformanceComparison[]> {
+  async comparePerformance(
+    userId: string,
+    fromDate: string,
+    toDate: string,
+  ): Promise<PerformanceComparison[]> {
     const from = await this.getSnapshotByDate(userId, fromDate);
     const to = await this.getSnapshotByDate(userId, toDate);
     if (!from || !to) {
@@ -263,26 +288,36 @@ export class FinancialSnapshotRepository {
       throw new SnapshotNotFoundError(userId, !from ? fromDate : toDate);
     }
 
-    const metrics: TrendMetric[] = ['creditScore', 'financialHealthScore', 'riskScore', 'monthlySurplus'];
+    const metrics: TrendMetric[] = [
+      'creditScore',
+      'financialHealthScore',
+      'riskScore',
+      'monthlySurplus',
+    ];
     return metrics.map((metric) => {
       const fromValue = from[metric];
       const toValue = to[metric];
       const change = toValue - fromValue;
-      const changePercent = fromValue !== 0 ? Math.round((change / Math.abs(fromValue)) * 1000) / 10 : 0;
+      const changePercent =
+        fromValue !== 0 ? Math.round((change / Math.abs(fromValue)) * 1000) / 10 : 0;
 
       return {
         metric,
         from: { date: fromDate, value: fromValue },
         to: { date: toDate, value: toValue },
         change,
-        changePercent
+        changePercent,
       };
     });
   }
 
-  private async getSnapshotByDateOrThrow(userId: string, snapshotDate: string): Promise<FinancialSnapshotRecord> {
+  private async getSnapshotByDateOrThrow(
+    userId: string,
+    snapshotDate: string,
+  ): Promise<FinancialSnapshotRecord> {
     const record = await this.getSnapshotByDate(userId, snapshotDate);
-    if (!record) throw new Error(`Snapshot not found after write: user=${userId} date=${snapshotDate}`);
+    if (!record)
+      throw new Error(`Snapshot not found after write: user=${userId} date=${snapshotDate}`);
     return record;
   }
 }

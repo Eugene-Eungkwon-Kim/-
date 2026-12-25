@@ -3,7 +3,7 @@ import {
   InvalidEncryptionKeyError,
   MissingEncryptionKeyError,
   MissingJwtSecretError,
-  resolveServerEnv
+  resolveServerEnv,
 } from '@/server/env';
 
 const VALID_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -17,14 +17,18 @@ describe('resolveServerEnv (Day 9 - Task 1: JWT_SECRET 필수화, δ=1270)', () 
     const result = resolveServerEnv({
       JWT_SECRET: 'real-secret',
       ENCRYPTION_KEY: VALID_KEY,
-      NODE_ENV: 'production'
+      NODE_ENV: 'production',
     });
-    expect(result).toEqual({ jwtSecret: 'real-secret', encryptionKey: VALID_KEY, nodeEnv: 'production' });
+    expect(result).toEqual({
+      jwtSecret: 'real-secret',
+      encryptionKey: VALID_KEY,
+      nodeEnv: 'production',
+    });
   });
 
   it('production + JWT 시크릿 없음: MissingJwtSecretError를 던진다 (fail-fast)', () => {
     expect(() => resolveServerEnv({ ENCRYPTION_KEY: VALID_KEY, NODE_ENV: 'production' })).toThrow(
-      MissingJwtSecretError
+      MissingJwtSecretError,
     );
   });
 
@@ -49,7 +53,7 @@ describe('resolveServerEnv — ENCRYPTION_KEY 검증 (디버깅 세션)', () => 
 
   it('production + 키 없음: MissingEncryptionKeyError를 던진다 (fail-fast)', () => {
     expect(() => resolveServerEnv({ JWT_SECRET: 's', NODE_ENV: 'production' })).toThrow(
-      MissingEncryptionKeyError
+      MissingEncryptionKeyError,
     );
   });
 
@@ -66,15 +70,19 @@ describe('resolveServerEnv — ENCRYPTION_KEY 검증 (디버깅 세션)', () => 
   it('형식이 잘못된 키는 환경을 불문하고 InvalidEncryptionKeyError를 던진다', () => {
     // 잘못된 키로 조용히 폴백하면 기존 암호문을 영영 못 읽게 되므로 dev에서도 실패해야 한다
     expect(() =>
-      resolveServerEnv({ JWT_SECRET: 's', ENCRYPTION_KEY: 'too-short', NODE_ENV: 'development' })
+      resolveServerEnv({ JWT_SECRET: 's', ENCRYPTION_KEY: 'too-short', NODE_ENV: 'development' }),
     ).toThrow(InvalidEncryptionKeyError);
     expect(() =>
-      resolveServerEnv({ JWT_SECRET: 's', ENCRYPTION_KEY: 'g'.repeat(64), NODE_ENV: 'production' })
+      resolveServerEnv({ JWT_SECRET: 's', ENCRYPTION_KEY: 'g'.repeat(64), NODE_ENV: 'production' }),
     ).toThrow(InvalidEncryptionKeyError);
   });
 
   it('유효한 키는 development에서도 그대로 반환한다', () => {
-    const result = resolveServerEnv({ JWT_SECRET: 's', ENCRYPTION_KEY: VALID_KEY, NODE_ENV: 'development' });
+    const result = resolveServerEnv({
+      JWT_SECRET: 's',
+      ENCRYPTION_KEY: VALID_KEY,
+      NODE_ENV: 'development',
+    });
     expect(result.encryptionKey).toBe(VALID_KEY);
   });
 });

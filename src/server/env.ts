@@ -44,7 +44,8 @@ export class InvalidEncryptionKeyError extends Error {
 const DEV_FALLBACK_SECRET = 'dev-secret-change-in-production';
 // 개발 전용 결정적 폴백 키. 재시작마다 랜덤 생성하면 이전에 암호화된
 // 개발 데이터를 복호화할 수 없게 되므로 고정값을 쓴다.
-const DEV_FALLBACK_ENCRYPTION_KEY = 'de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0d';
+const DEV_FALLBACK_ENCRYPTION_KEY =
+  'de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0d';
 
 const ENCRYPTION_KEY_FORMAT = /^[0-9a-f]{64}$/i;
 
@@ -58,7 +59,7 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEn
     // eslint-disable-next-line no-console
     console.warn(
       '[server] JWT_SECRET is not set — using an insecure development fallback secret. ' +
-        'Set JWT_SECRET before deploying to production.'
+        'Set JWT_SECRET before deploying to production.',
     );
     jwtSecret = DEV_FALLBACK_SECRET;
   }
@@ -72,7 +73,7 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEn
     // eslint-disable-next-line no-console
     console.warn(
       '[server] ENCRYPTION_KEY is not set — using an insecure development fallback key. ' +
-        'Set ENCRYPTION_KEY (64-char hex, e.g. from generateEncryptionKey()) before deploying to production.'
+        'Set ENCRYPTION_KEY (64-char hex, e.g. from generateEncryptionKey()) before deploying to production.',
     );
     encryptionKey = DEV_FALLBACK_ENCRYPTION_KEY;
   }

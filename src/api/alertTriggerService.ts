@@ -1,9 +1,16 @@
 import type { Pool } from 'pg';
-import { FinancialSnapshotRepository, evaluateSnapshotThresholds } from '../repositories/FinancialSnapshotRepository';
+import {
+  FinancialSnapshotRepository,
+  evaluateSnapshotThresholds,
+} from '../repositories/FinancialSnapshotRepository';
 import { NotificationRepository } from '../repositories/NotificationRepository';
 import type { NotificationHub } from '../notifications/notificationHub';
 import type { MetricEvaluation } from '../types/financialSnapshot';
-import type { CreateNotificationInput, NotificationRecord, NotificationSeverity } from '../types/notification';
+import type {
+  CreateNotificationInput,
+  NotificationRecord,
+  NotificationSeverity,
+} from '../types/notification';
 
 /**
  * 상태 전이 기반 알림 판정 (Phase 15 - Section 2, B-4).
@@ -28,7 +35,7 @@ import type { CreateNotificationInput, NotificationRecord, NotificationSeverity 
  */
 export function decideTransition(
   previous: NotificationSeverity | undefined,
-  current: MetricEvaluation
+  current: MetricEvaluation,
 ): NotificationSeverity | null {
   const isOpen = previous === 'warning' || previous === 'critical';
 
@@ -48,7 +55,7 @@ export function decideTransition(
 export async function evaluateAndPublishAlerts(
   pool: Pool,
   userId: string,
-  hub: NotificationHub
+  hub: NotificationHub,
 ): Promise<NotificationRecord[]> {
   const snapshotRepo = new FinancialSnapshotRepository(pool);
   const latest = await snapshotRepo.getLatestSnapshotRow(userId);
@@ -69,7 +76,7 @@ export async function evaluateAndPublishAlerts(
       severity,
       value: evaluation.value,
       threshold: evaluation.threshold,
-      snapshotDate: evaluation.date
+      snapshotDate: evaluation.date,
     });
   }
 

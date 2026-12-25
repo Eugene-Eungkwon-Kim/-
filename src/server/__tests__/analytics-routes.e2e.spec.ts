@@ -16,7 +16,10 @@ describe('분석 API 노출 (Section 3)', () => {
   beforeEach(async () => {
     process.env.ENCRYPTION_KEY = 'de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0de0d';
     pool = await initializeTestDatabase();
-    app = await buildServer(pool, { jwtSecret: 'test-secret', notificationHub: new MemoryNotificationHub() });
+    app = await buildServer(pool, {
+      jwtSecret: 'test-secret',
+      notificationHub: new MemoryNotificationHub(),
+    });
   });
 
   afterEach(async () => {
@@ -29,11 +32,15 @@ describe('분석 API 노출 (Section 3)', () => {
     const registerRes = await app.inject({
       method: 'POST',
       url: '/api/users',
-      payload: { email, name: 'Analytics User', password: 'correct-horse' }
+      payload: { email, name: 'Analytics User', password: 'correct-horse' },
     });
     const userId = registerRes.json().data.id;
 
-    const loginRes = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email, password: 'correct-horse' } });
+    const loginRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { email, password: 'correct-horse' },
+    });
     return { userId, token: loginRes.json().data.token };
   }
 
@@ -41,17 +48,26 @@ describe('분석 API 노출 (Section 3)', () => {
     return { authorization: `Bearer ${token}` };
   }
 
-  async function recordTransaction(userId: string, token: string, amount: number, occurredAt: string): Promise<void> {
+  async function recordTransaction(
+    userId: string,
+    token: string,
+    amount: number,
+    occurredAt: string,
+  ): Promise<void> {
     const res = await app.inject({
       method: 'POST',
       url: '/api/transactions',
       headers: auth(token),
-      payload: { userId, transactionType: 'deposit', amount, occurredAt }
+      payload: { userId, transactionType: 'deposit', amount, occurredAt },
     });
     expect(res.statusCode).toBe(200);
   }
 
-  async function recordSnapshot(userId: string, creditScore: number, snapshotDate: string): Promise<void> {
+  async function recordSnapshot(
+    userId: string,
+    creditScore: number,
+    snapshotDate: string,
+  ): Promise<void> {
     await new FinancialSnapshotRepository(pool).recordSnapshot({
       userId,
       snapshotDate,
@@ -63,7 +79,7 @@ describe('분석 API 노출 (Section 3)', () => {
       monthlySurplus: 500_000,
       riskScore: 30,
       riskLevel: 'low',
-      probabilityOfDefault: 0.05
+      probabilityOfDefault: 0.05,
     });
   }
 
@@ -74,7 +90,11 @@ describe('분석 API 노출 (Section 3)', () => {
       await recordTransaction(userId, token, 2000, '2026-01-20');
       await recordTransaction(userId, token, 3000, '2026-02-10');
 
-      const res = await app.inject({ method: 'GET', url: `/api/users/${userId}/transactions/trend`, headers: auth(token) });
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/users/${userId}/transactions/trend`,
+        headers: auth(token),
+      });
 
       expect(res.statusCode).toBe(200);
       const points = res.json().data;
@@ -90,7 +110,7 @@ describe('분석 API 노출 (Section 3)', () => {
       const res = await app.inject({
         method: 'GET',
         url: `/api/users/${owner.userId}/transactions/trend`,
-        headers: auth(other.token)
+        headers: auth(other.token),
       });
       expect(res.statusCode).toBe(403);
     });
@@ -106,7 +126,7 @@ describe('분석 API 노출 (Section 3)', () => {
         method: 'POST',
         url: `/api/users/${userId}/snapshots/compare`,
         headers: auth(token),
-        payload: { fromDate: '2026-01-01', toDate: '2026-02-01' }
+        payload: { fromDate: '2026-01-01', toDate: '2026-02-01' },
       });
 
       expect(res.statusCode).toBe(200);
@@ -125,7 +145,7 @@ describe('분석 API 노출 (Section 3)', () => {
         method: 'POST',
         url: `/api/users/${userId}/snapshots/compare`,
         headers: auth(token),
-        payload: { fromDate: '2026-01-01', toDate: '2099-12-31' }
+        payload: { fromDate: '2026-01-01', toDate: '2099-12-31' },
       });
 
       expect(res.statusCode).toBe(404);
@@ -140,7 +160,7 @@ describe('분석 API 노출 (Section 3)', () => {
         method: 'POST',
         url: `/api/users/${owner.userId}/snapshots/compare`,
         headers: auth(other.token),
-        payload: { fromDate: '2026-01-01', toDate: '2026-02-01' }
+        payload: { fromDate: '2026-01-01', toDate: '2026-02-01' },
       });
       expect(res.statusCode).toBe(403);
     });
@@ -150,7 +170,11 @@ describe('분석 API 노출 (Section 3)', () => {
     it('비관리자는 403이다', async () => {
       const { token } = await registerAndLogin('audit-user@example.com');
 
-      const res = await app.inject({ method: 'GET', url: '/api/admin/transactions/audit-log', headers: auth(token) });
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/admin/transactions/audit-log',
+        headers: auth(token),
+      });
       expect(res.statusCode).toBe(403);
     });
 
@@ -162,11 +186,15 @@ describe('분석 API 노출 (Section 3)', () => {
       const loginRes = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        payload: { email: 'audit-admin@example.com', password: 'correct-horse' }
+        payload: { email: 'audit-admin@example.com', password: 'correct-horse' },
       });
       const adminToken = loginRes.json().data.token;
 
-      const res = await app.inject({ method: 'GET', url: '/api/admin/transactions/audit-log', headers: auth(adminToken) });
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/admin/transactions/audit-log',
+        headers: auth(adminToken),
+      });
 
       expect(res.statusCode).toBe(200);
       expect(Array.isArray(res.json().data)).toBe(true);
@@ -179,21 +207,31 @@ describe('분석 API 노출 (Section 3)', () => {
       await recordTransaction(userId, token, 1000, '2026-01-15');
       await recordSnapshot(userId, 480, '2026-01-01'); // creditScore critical
 
-      const res = await app.inject({ method: 'GET', url: `/api/users/${userId}/dashboard`, headers: auth(token) });
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/users/${userId}/dashboard`,
+        headers: auth(token),
+      });
 
       expect(res.statusCode).toBe(200);
       const view = res.json().data;
       expect(view.summary.transactionCount).toBe(1);
       expect(view.monthlyTrend).toHaveLength(1);
       expect(view.latestSnapshot.creditScore).toBe(480);
-      expect(view.activeAlerts.some((a: { metric: string }) => a.metric === 'creditScore')).toBe(true);
+      expect(view.activeAlerts.some((a: { metric: string }) => a.metric === 'creditScore')).toBe(
+        true,
+      );
       expect(view.degraded).toEqual([]);
     });
 
     it('데이터가 없는 신규 사용자도 빈 뷰를 받는다', async () => {
       const { userId, token } = await registerAndLogin('dash-empty@example.com');
 
-      const res = await app.inject({ method: 'GET', url: `/api/users/${userId}/dashboard`, headers: auth(token) });
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/users/${userId}/dashboard`,
+        headers: auth(token),
+      });
 
       expect(res.statusCode).toBe(200);
       const view = res.json().data;
@@ -209,7 +247,7 @@ describe('분석 API 노출 (Section 3)', () => {
       const res = await app.inject({
         method: 'GET',
         url: `/api/users/${owner.userId}/dashboard`,
-        headers: auth(other.token)
+        headers: auth(other.token),
       });
       expect(res.statusCode).toBe(403);
     });

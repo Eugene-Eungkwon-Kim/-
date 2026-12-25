@@ -100,7 +100,7 @@ describe('RedisCacheStore', () => {
     expect(result1).toEqual({ value: 'test' });
 
     // Wait for expiry
-    await new Promise(resolve => setTimeout(resolve, 150));
+    await new Promise((resolve) => setTimeout(resolve, 150));
     const result2 = await store.get('key1');
     expect(result2).toBeUndefined();
   });
@@ -121,7 +121,7 @@ describe('RedisCacheStore', () => {
     const complex = {
       nested: { data: [1, 2, 3] },
       date: new Date('2024-01-01').toISOString(),
-      number: 42
+      number: 42,
     };
 
     await store.set('complex', complex);

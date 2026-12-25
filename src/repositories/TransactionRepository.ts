@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import {
+import type {
   AuditLogRecord,
   MonthlyTrendPoint,
   RecordTransactionInput,
   TransactionFilter,
   TransactionRecord,
-  TransactionSummary
+  TransactionSummary,
 } from '../types/transaction';
 import { UserNotFoundError, ValidationError } from './errors';
 import { AuditLogger } from './AuditLogger';
@@ -42,7 +42,7 @@ function mapRow(row: TransactionRow): TransactionRecord {
     description: row.description,
     status: row.status as TransactionRecord['status'],
     occurredAt: row.occurred_at,
-    createdAt: row.created_at
+    createdAt: row.created_at,
   };
 }
 
@@ -69,7 +69,9 @@ export class TransactionRepository {
   async recordTransaction(input: RecordTransactionInput): Promise<TransactionRecord> {
     if (input.amount <= 0) throw new ValidationError('amount must be greater than 0');
 
-    const userResult = await this.pool.query('SELECT id, income FROM users WHERE id = $1', [input.userId]);
+    const userResult = await this.pool.query('SELECT id, income FROM users WHERE id = $1', [
+      input.userId,
+    ]);
     const user = userResult.rows[0] as { id: string; income: number | null } | undefined;
     if (!user) throw new UserNotFoundError(input.userId);
 
@@ -79,7 +81,15 @@ export class TransactionRepository {
 
     await this.pool.query(
       'INSERT INTO transactions (id, user_id, transaction_type, amount, description, status, occurred_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-      [id, input.userId, input.transactionType, input.amount, input.description ?? null, status, input.occurredAt]
+      [
+        id,
+        input.userId,
+        input.transactionType,
+        input.amount,
+        input.description ?? null,
+        status,
+        input.occurredAt,
+      ],
     );
 
     await this.auditLogger.record(
@@ -88,7 +98,7 @@ export class TransactionRepository {
       'CREATE',
       { transactionType: input.transactionType, amount: input.amount, status },
       input.userId,
-      input.occurredAt
+      input.occurredAt,
     );
 
     await this.invalidateUserAggregates(input.userId);
@@ -97,12 +107,17 @@ export class TransactionRepository {
   }
 
   async getTransaction(transactionId: string): Promise<TransactionRecord | null> {
-    const result = await this.pool.query('SELECT * FROM transactions WHERE id = $1', [transactionId]);
+    const result = await this.pool.query('SELECT * FROM transactions WHERE id = $1', [
+      transactionId,
+    ]);
     const row = result.rows[0] as TransactionRow | undefined;
     return row ? mapRow(row) : null;
   }
 
-  async getTransactions(userId: string, filter: TransactionFilter = {}): Promise<TransactionRecord[]> {
+  async getTransactions(
+    userId: string,
+    filter: TransactionFilter = {},
+  ): Promise<TransactionRecord[]> {
     const conditions: string[] = ['user_id = $1'];
     const params: unknown[] = [userId];
     let paramIndex = 2;
@@ -125,7 +140,7 @@ export class TransactionRepository {
 
     const result = await this.pool.query(
       `SELECT * FROM transactions WHERE ${conditions.join(' AND ')} ORDER BY occurred_at ASC`,
-      params
+      params,
     );
 
     return (result.rows as TransactionRow[]).map(mapRow);
@@ -143,7 +158,7 @@ export class TransactionRepository {
       const threshold = user.income * ANOMALY_INCOME_RATIO;
       const candidatesResult = await client.query(
         "SELECT * FROM transactions WHERE user_id = $1 AND status = 'completed' AND amount > $2",
-        [userId, threshold]
+        [userId, threshold],
       );
       const candidates = candidatesResult.rows as TransactionRow[];
 
@@ -154,7 +169,7 @@ export class TransactionRepository {
           row.id,
           'FLAGGED',
           { reason: 'income_threshold_rescan', threshold },
-          userId
+          userId,
         );
       }
 
@@ -171,13 +186,18 @@ export class TransactionRepository {
     }
   }
 
-  async getAuditLog(transactionId?: string, options: { from?: string; to?: string } = {}): Promise<AuditLogRecord[]> {
+  async getAuditLog(
+    transactionId?: string,
+    options: { from?: string; to?: string } = {},
+  ): Promise<AuditLogRecord[]> {
     return this.auditLogger.query('transaction', { entityId: transactionId, ...options });
   }
 
   private async computeSummary(userId: string): Promise<TransactionSummary> {
     const rows = await this.getTransactions(userId);
-    const totalDeposits = rows.filter((r) => r.transactionType === 'deposit').reduce((sum, r) => sum + r.amount, 0);
+    const totalDeposits = rows
+      .filter((r) => r.transactionType === 'deposit')
+      .reduce((sum, r) => sum + r.amount, 0);
     const totalWithdrawals = rows
       .filter((r) => r.transactionType === 'withdrawal')
       .reduce((sum, r) => sum + r.amount, 0);
@@ -188,13 +208,15 @@ export class TransactionRepository {
       totalDeposits,
       totalWithdrawals,
       flaggedCount: rows.filter((r) => r.status === 'flagged').length,
-      lastTransactionAt: rows.length > 0 ? rows[rows.length - 1].occurredAt : null
+      lastTransactionAt: rows.length > 0 ? rows[rows.length - 1].occurredAt : null,
     };
   }
 
   async getSummary(userId: string): Promise<TransactionSummary> {
     try {
-      return await this.cache.getOrCompute(`txn:${userId}:summary`, () => this.computeSummary(userId));
+      return await this.cache.getOrCompute(`txn:${userId}:summary`, () =>
+        this.computeSummary(userId),
+      );
     } catch (cacheError) {
       // If cache layer fails (e.g., Redis connection error), fall back to direct computation
       return this.computeSummary(userId);
@@ -210,19 +232,21 @@ export class TransactionRepository {
        WHERE user_id = $1
        GROUP BY to_char(occurred_at::timestamp, 'YYYY-MM')
        ORDER BY month ASC`,
-      [userId]
+      [userId],
     );
 
     return result.rows.map((row) => ({
       month: row.month,
       totalAmount: Number(row.total_amount),
-      transactionCount: Number(row.transaction_count)
+      transactionCount: Number(row.transaction_count),
     }));
   }
 
   async getMonthlyTrend(userId: string): Promise<MonthlyTrendPoint[]> {
     try {
-      return await this.cache.getOrCompute(`txn:${userId}:trend`, () => this.computeMonthlyTrend(userId));
+      return await this.cache.getOrCompute(`txn:${userId}:trend`, () =>
+        this.computeMonthlyTrend(userId),
+      );
     } catch (cacheError) {
       // If cache layer fails (e.g., Redis connection error), fall back to direct computation
       return this.computeMonthlyTrend(userId);

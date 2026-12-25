@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { calculateLoanPayment } from '../services/interest-calculator';
-import {
+import type {
   LoanHistoryAction,
   LoanHistoryEntry,
   LoanRecord,
   LoanStatus,
   PortfolioSummary,
   RecordPaymentInput,
-  RegisterLoanInput
+  RegisterLoanInput,
 } from '../types/loanPortfolio';
 import { UserNotFoundError, ValidationError } from './errors';
 import { validateRegisterLoanInput } from '../validation/loanValidation';
@@ -42,7 +42,9 @@ export class LoanNotFoundError extends Error {
 
 export class OverpaymentError extends Error {
   constructor(loanId: string, principal: number, balance: number) {
-    super(`Payment principal (${principal}) exceeds current balance (${balance}) for loan ${loanId}`);
+    super(
+      `Payment principal (${principal}) exceeds current balance (${balance}) for loan ${loanId}`,
+    );
     this.name = 'OverpaymentError';
   }
 }
@@ -65,7 +67,7 @@ function mapRowToLoan(row: LoanRow): LoanRecord {
     totalInterestPaid: row.total_interest_paid,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    closedAt: row.closed_at
+    closedAt: row.closed_at,
   };
 }
 
@@ -87,7 +89,7 @@ export class LoanRepository {
     const { monthlyPayment } = await calculateLoanPayment({
       principal: input.originalAmount,
       rate: input.interestRate,
-      term: input.termMonths
+      term: input.termMonths,
     });
 
     const id = randomUUID();
@@ -113,8 +115,8 @@ export class LoanRepository {
         input.startDate,
         maturityDate,
         monthlyPayment,
-        nextPaymentDate
-      ]
+        nextPaymentDate,
+      ],
     );
 
     await this.recordHistory(id, 'CREATED', 0, input.originalAmount);
@@ -129,7 +131,10 @@ export class LoanRepository {
   }
 
   async getPortfolio(userId: string): Promise<LoanRecord[]> {
-    const result = await this.pool.query('SELECT * FROM loans WHERE user_id = $1 ORDER BY created_at ASC', [userId]);
+    const result = await this.pool.query(
+      'SELECT * FROM loans WHERE user_id = $1 ORDER BY created_at ASC',
+      [userId],
+    );
     return (result.rows as LoanRow[]).map(mapRowToLoan);
   }
 
@@ -144,7 +149,9 @@ export class LoanRepository {
 
       const fees = input.fees ?? 0;
       if (input.principal + input.interest + fees <= 0) {
-        throw new ValidationError('Payment amount (principal + interest + fees) must be greater than 0');
+        throw new ValidationError(
+          'Payment amount (principal + interest + fees) must be greater than 0',
+        );
       }
       if (input.principal > row.current_balance) {
         throw new OverpaymentError(loanId, input.principal, row.current_balance);
@@ -155,7 +162,15 @@ export class LoanRepository {
 
       await client.query(
         'INSERT INTO loan_payments (id, loan_id, payment_date, principal, interest, fees, status) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-        [randomUUID(), loanId, input.paymentDate, input.principal, input.interest, fees, input.status ?? 'completed']
+        [
+          randomUUID(),
+          loanId,
+          input.paymentDate,
+          input.principal,
+          input.interest,
+          fees,
+          input.status ?? 'completed',
+        ],
       );
 
       await client.query(
@@ -175,8 +190,8 @@ export class LoanRepository {
           isPaidOff ? null : addMonths(input.paymentDate, 1),
           isPaidOff ? 'closed' : row.status,
           isPaidOff ? new Date().toISOString() : null,
-          loanId
-        ]
+          loanId,
+        ],
       );
 
       await this.recordHistory(loanId, 'PAYMENT', row.current_balance, newBalance, client);
@@ -198,7 +213,10 @@ export class LoanRepository {
     if (!row) throw new LoanNotFoundError(loanId);
     if (row.status === status) return mapRowToLoan(row);
 
-    await this.pool.query('UPDATE loans SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [status, loanId]);
+    await this.pool.query(
+      'UPDATE loans SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+      [status, loanId],
+    );
 
     await this.recordHistory(loanId, 'STATUS_CHANGE', row.current_balance, row.current_balance);
 
@@ -212,16 +230,22 @@ export class LoanRepository {
 
       const overdueResult = await client.query(
         "SELECT * FROM loans WHERE status = 'active' AND next_payment_date < $1 ORDER BY next_payment_date ASC",
-        [asOfDate]
+        [asOfDate],
       );
       const overdue = overdueResult.rows as LoanRow[];
 
       for (const row of overdue) {
-        await client.query('UPDATE loans SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [
-          'delinquent',
-          row.id
-        ]);
-        await this.recordHistory(row.id, 'STATUS_CHANGE', row.current_balance, row.current_balance, client);
+        await client.query(
+          'UPDATE loans SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+          ['delinquent', row.id],
+        );
+        await this.recordHistory(
+          row.id,
+          'STATUS_CHANGE',
+          row.current_balance,
+          row.current_balance,
+          client,
+        );
       }
 
       await client.query('COMMIT');
@@ -235,9 +259,10 @@ export class LoanRepository {
   }
 
   async getLoanHistory(loanId: string): Promise<LoanHistoryEntry[]> {
-    const result = await this.pool.query('SELECT * FROM loan_history WHERE loan_id = $1 ORDER BY action_date ASC', [
-      loanId
-    ]);
+    const result = await this.pool.query(
+      'SELECT * FROM loan_history WHERE loan_id = $1 ORDER BY action_date ASC',
+      [loanId],
+    );
 
     return result.rows.map((row) => ({
       id: row.id,
@@ -245,7 +270,7 @@ export class LoanRepository {
       action: row.action as LoanHistoryAction,
       previousBalance: row.previous_balance,
       newBalance: row.new_balance,
-      actionDate: row.action_date
+      actionDate: row.action_date,
     }));
   }
 
@@ -258,7 +283,9 @@ export class LoanRepository {
     const totalMonthlyPayment = activeLoans.reduce((sum, l) => sum + l.monthlyPayment, 0);
     const averageInterestRate =
       activeLoans.length > 0
-        ? Math.round((activeLoans.reduce((sum, l) => sum + l.interestRate, 0) / activeLoans.length) * 100) / 100
+        ? Math.round(
+            (activeLoans.reduce((sum, l) => sum + l.interestRate, 0) / activeLoans.length) * 100,
+          ) / 100
         : 0;
 
     return {
@@ -269,7 +296,7 @@ export class LoanRepository {
       totalOriginalAmount,
       totalCurrentBalance,
       totalMonthlyPayment,
-      averageInterestRate
+      averageInterestRate,
     };
   }
 
@@ -284,7 +311,7 @@ export class LoanRepository {
     action: LoanHistoryAction,
     previousBalance: number,
     newBalance: number,
-    client?: PoolClient
+    client?: PoolClient,
   ): Promise<void> {
     const query =
       'INSERT INTO loan_history (id, loan_id, action, previous_balance, new_balance) VALUES ($1, $2, $3, $4, $5)';

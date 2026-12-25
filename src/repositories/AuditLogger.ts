@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import { AuditLogFilter, AuditLogRecord } from '../types/transaction';
+import type { AuditLogFilter, AuditLogRecord } from '../types/transaction';
 
 interface AuditLogRow {
   id: string;
@@ -20,7 +20,7 @@ function mapRow(row: AuditLogRow): AuditLogRecord {
     action: row.action,
     actorId: row.actor_id,
     changes: typeof row.changes === 'string' ? JSON.parse(row.changes) : row.changes,
-    occurredAt: row.occurred_at
+    occurredAt: row.occurred_at,
   };
 }
 
@@ -33,19 +33,27 @@ export class AuditLogger {
     action: string,
     changes: Record<string, unknown>,
     actorId?: string,
-    occurredAt?: string
+    occurredAt?: string,
   ): Promise<void> {
     if (occurredAt) {
       await this.pool.query(
         'INSERT INTO audit_log (id, entity_type, entity_id, action, actor_id, changes, occurred_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-        [randomUUID(), entityType, entityId, action, actorId ?? null, JSON.stringify(changes), occurredAt]
+        [
+          randomUUID(),
+          entityType,
+          entityId,
+          action,
+          actorId ?? null,
+          JSON.stringify(changes),
+          occurredAt,
+        ],
       );
       return;
     }
 
     await this.pool.query(
       'INSERT INTO audit_log (id, entity_type, entity_id, action, actor_id, changes) VALUES ($1, $2, $3, $4, $5, $6)',
-      [randomUUID(), entityType, entityId, action, actorId ?? null, JSON.stringify(changes)]
+      [randomUUID(), entityType, entityId, action, actorId ?? null, JSON.stringify(changes)],
     );
   }
 
@@ -72,7 +80,7 @@ export class AuditLogger {
 
     const result = await this.pool.query(
       `SELECT * FROM audit_log WHERE ${conditions.join(' AND ')} ORDER BY occurred_at ASC`,
-      params
+      params,
     );
 
     return result.rows.map(mapRow);

@@ -31,7 +31,11 @@ describe('세션 라이프사이클 종단 시나리오 (Day 9 - Task 6)', () =>
     const registerRes = await app.inject({
       method: 'POST',
       url: '/api/users',
-      payload: { email: 'session-user@example.com', name: 'Session User', password: 'session-secret-1234' }
+      payload: {
+        email: 'session-user@example.com',
+        name: 'Session User',
+        password: 'session-secret-1234',
+      },
     });
     expect(registerRes.statusCode).toBe(200);
     const userId = registerRes.json().data.id;
@@ -39,26 +43,38 @@ describe('세션 라이프사이클 종단 시나리오 (Day 9 - Task 6)', () =>
     const loginRes = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
-      payload: { email: 'session-user@example.com', password: 'session-secret-1234' }
+      payload: { email: 'session-user@example.com', password: 'session-secret-1234' },
     });
     expect(loginRes.statusCode).toBe(200);
     const originalRefreshToken = loginRes.json().data.refreshToken;
 
-    const refreshRes = await app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: originalRefreshToken } });
+    const refreshRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/refresh',
+      payload: { refreshToken: originalRefreshToken },
+    });
     expect(refreshRes.statusCode).toBe(200);
     const { token: newAccessToken, refreshToken: rotatedRefreshToken } = refreshRes.json().data;
 
     const protectedRes = await app.inject({
       method: 'GET',
       url: `/api/users/${userId}`,
-      headers: { authorization: `Bearer ${newAccessToken}` }
+      headers: { authorization: `Bearer ${newAccessToken}` },
     });
     expect(protectedRes.statusCode).toBe(200);
 
-    const logoutRes = await app.inject({ method: 'POST', url: '/api/auth/logout', payload: { refreshToken: rotatedRefreshToken } });
+    const logoutRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      payload: { refreshToken: rotatedRefreshToken },
+    });
     expect(logoutRes.statusCode).toBe(200);
 
-    const reuseAfterLogoutRes = await app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: rotatedRefreshToken } });
+    const reuseAfterLogoutRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/refresh',
+      payload: { refreshToken: rotatedRefreshToken },
+    });
     expect(reuseAfterLogoutRes.statusCode).toBe(401);
   });
 
@@ -66,20 +82,32 @@ describe('세션 라이프사이클 종단 시나리오 (Day 9 - Task 6)', () =>
     await app.inject({
       method: 'POST',
       url: '/api/users',
-      payload: { email: 'rotate-e2e@example.com', name: 'Rotate E2E', password: 'rotate-secret-1234' }
+      payload: {
+        email: 'rotate-e2e@example.com',
+        name: 'Rotate E2E',
+        password: 'rotate-secret-1234',
+      },
     });
     const loginRes = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
-      payload: { email: 'rotate-e2e@example.com', password: 'rotate-secret-1234' }
+      payload: { email: 'rotate-e2e@example.com', password: 'rotate-secret-1234' },
     });
     const originalRefreshToken = loginRes.json().data.refreshToken;
 
-    const firstRefreshRes = await app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: originalRefreshToken } });
+    const firstRefreshRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/refresh',
+      payload: { refreshToken: originalRefreshToken },
+    });
     expect(firstRefreshRes.statusCode).toBe(200);
 
     // 회전 이전(original) 토큰으로 다시 refresh 시도 → 실패해야 함
-    const reuseOriginalRes = await app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: originalRefreshToken } });
+    const reuseOriginalRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/refresh',
+      payload: { refreshToken: originalRefreshToken },
+    });
     expect(reuseOriginalRes.statusCode).toBe(401);
     expect(reuseOriginalRes.json().error.code).toBe('INVALID_REFRESH_TOKEN');
   });
@@ -88,7 +116,11 @@ describe('세션 라이프사이클 종단 시나리오 (Day 9 - Task 6)', () =>
     await app.inject({
       method: 'POST',
       url: '/api/users',
-      payload: { email: 'rate-limit-e2e@example.com', name: 'Rate Limit E2E', password: 'correct-password-1234' }
+      payload: {
+        email: 'rate-limit-e2e@example.com',
+        name: 'Rate Limit E2E',
+        password: 'correct-password-1234',
+      },
     });
 
     // 앞의 5번은 일부러 틀린 비밀번호로 시도해 rate limit 카운터만 소진시킨다
@@ -96,7 +128,7 @@ describe('세션 라이프사이클 종단 시나리오 (Day 9 - Task 6)', () =>
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        payload: { email: 'rate-limit-e2e@example.com', password: 'wrong-password' }
+        payload: { email: 'rate-limit-e2e@example.com', password: 'wrong-password' },
       });
       expect(res.statusCode).toBe(401);
     }
@@ -106,7 +138,7 @@ describe('세션 라이프사이클 종단 시나리오 (Day 9 - Task 6)', () =>
     const finalRes = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
-      payload: { email: 'rate-limit-e2e@example.com', password: 'correct-password-1234' }
+      payload: { email: 'rate-limit-e2e@example.com', password: 'correct-password-1234' },
     });
     expect(finalRes.statusCode).toBe(429);
     expect(finalRes.json().error.code).toBe('RATE_LIMITED');

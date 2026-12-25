@@ -20,13 +20,11 @@ describe('passwordHashing (worker_threads 풀)', () => {
     // 섞인 순서로 비교해도 각자 자기 비밀번호에만 맞아야 한다(워커 간 결과
     // 뒤바뀜이 없는지 확인 — 풀이 요청을 여러 워커에 분산하기 때문에
     // id로 올바르게 매칭되는지가 핵심이다).
-    const results = await Promise.all(
-      passwords.map((pw, i) => comparePassword(pw, hashes[i]))
-    );
+    const results = await Promise.all(passwords.map((pw, i) => comparePassword(pw, hashes[i])));
     expect(results).toEqual(passwords.map(() => true));
 
     const crossChecks = await Promise.all(
-      passwords.map((pw, i) => comparePassword(pw, hashes[(i + 1) % hashes.length]))
+      passwords.map((pw, i) => comparePassword(pw, hashes[(i + 1) % hashes.length])),
     );
     expect(crossChecks).toEqual(passwords.map(() => false));
   });

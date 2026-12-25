@@ -27,7 +27,7 @@ describe('알림 API와 SSE 스트림', () => {
     app = await buildServer(pool, {
       jwtSecret: 'test-secret',
       notificationHub: hub,
-      streamRegistry: streams
+      streamRegistry: streams,
     });
   });
 
@@ -37,7 +37,10 @@ describe('알림 API와 SSE 스트림', () => {
     delete process.env.ENCRYPTION_KEY;
   });
 
-  async function registerAndLogin(email: string, creditScore?: number): Promise<{ userId: string; token: string }> {
+  async function registerAndLogin(
+    email: string,
+    creditScore?: number,
+  ): Promise<{ userId: string; token: string }> {
     const registerRes = await app.inject({
       method: 'POST',
       url: '/api/users',
@@ -45,12 +48,16 @@ describe('알림 API와 SSE 스트림', () => {
         email,
         name: 'Alert User',
         password: 'correct-horse',
-        ...(creditScore !== undefined ? { creditProfile: { score: creditScore } } : {})
-      }
+        ...(creditScore !== undefined ? { creditProfile: { score: creditScore } } : {}),
+      },
     });
     const userId = registerRes.json().data.id;
 
-    const loginRes = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email, password: 'correct-horse' } });
+    const loginRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { email, password: 'correct-horse' },
+    });
     return { userId, token: loginRes.json().data.token };
   }
 
@@ -59,7 +66,11 @@ describe('알림 API와 SSE 스트림', () => {
   }
 
   /** 신용점수를 지정해 임계값을 위반시키는 스냅샷 */
-  async function recordSnapshot(userId: string, creditScore: number, snapshotDate: string): Promise<void> {
+  async function recordSnapshot(
+    userId: string,
+    creditScore: number,
+    snapshotDate: string,
+  ): Promise<void> {
     await new FinancialSnapshotRepository(pool).recordSnapshot({
       userId,
       snapshotDate,
@@ -71,7 +82,7 @@ describe('알림 API와 SSE 스트림', () => {
       monthlySurplus: 1_000_000,
       riskScore: 20,
       riskLevel: 'low',
-      probabilityOfDefault: 0.01
+      probabilityOfDefault: 0.01,
     });
   }
 
@@ -100,7 +111,9 @@ describe('알림 API와 SSE 스트림', () => {
       });
 
       const client = new StreamClient(socket);
-      socket.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nAccept: text/event-stream\r\n\r\n`);
+      socket.write(
+        `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nAccept: text/event-stream\r\n\r\n`,
+      );
       return client;
     }
 
@@ -129,12 +142,19 @@ describe('알림 API와 SSE 스트림', () => {
   }
 
   async function issueTicketFor(token: string): Promise<string> {
-    const res = await app.inject({ method: 'POST', url: '/api/notifications/ticket', headers: auth(token) });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/notifications/ticket',
+      headers: auth(token),
+    });
     return res.json().data.ticket;
   }
 
   /** 비동기 조건용. 레지스트리 집계처럼 await가 필요한 경우에 쓴다. */
-  async function waitUntilAsync(predicate: () => Promise<boolean>, timeoutMs = 3000): Promise<void> {
+  async function waitUntilAsync(
+    predicate: () => Promise<boolean>,
+    timeoutMs = 3000,
+  ): Promise<void> {
     const start = Date.now();
     while (!(await predicate())) {
       if (Date.now() - start > timeoutMs) throw new Error('timed out waiting for condition');
@@ -162,11 +182,15 @@ describe('알림 API와 SSE 스트림', () => {
         method: 'POST',
         url: '/api/analytics/financial-analysis',
         headers: auth(token),
-        payload: { userId, snapshotDate: '2026-01-02' }
+        payload: { userId, snapshotDate: '2026-01-02' },
       });
       expect(res.statusCode).toBe(200);
 
-      const listRes = await app.inject({ method: 'GET', url: `/api/users/${userId}/notifications`, headers: auth(token) });
+      const listRes = await app.inject({
+        method: 'GET',
+        url: `/api/users/${userId}/notifications`,
+        headers: auth(token),
+      });
       expect(listRes.statusCode).toBe(200);
       expect(listRes.json().data.length).toBeGreaterThan(0);
     });
@@ -179,16 +203,26 @@ describe('알림 API와 SSE 스트림', () => {
           method: 'POST',
           url: '/api/analytics/financial-analysis',
           headers: auth(token),
-          payload: { userId, snapshotDate: '2026-01-02' }
+          payload: { userId, snapshotDate: '2026-01-02' },
         });
 
       await analyze();
-      const first = (await app.inject({ method: 'GET', url: `/api/users/${userId}/notifications`, headers: auth(token) })).json()
-        .data.length;
+      const first = (
+        await app.inject({
+          method: 'GET',
+          url: `/api/users/${userId}/notifications`,
+          headers: auth(token),
+        })
+      ).json().data.length;
 
       await analyze();
-      const second = (await app.inject({ method: 'GET', url: `/api/users/${userId}/notifications`, headers: auth(token) })).json()
-        .data.length;
+      const second = (
+        await app.inject({
+          method: 'GET',
+          url: `/api/users/${userId}/notifications`,
+          headers: auth(token),
+        })
+      ).json().data.length;
 
       expect(second).toBe(first);
     });
@@ -200,7 +234,7 @@ describe('알림 API와 SSE 스트림', () => {
       const res = await app.inject({
         method: 'GET',
         url: `/api/users/${owner.userId}/notifications`,
-        headers: auth(other.token)
+        headers: auth(other.token),
       });
       expect(res.statusCode).toBe(403);
     });
@@ -212,7 +246,7 @@ describe('알림 API와 SSE 스트림', () => {
       const res = await app.inject({
         method: 'POST',
         url: `/api/users/${owner.userId}/notifications/some-id/read`,
-        headers: auth(other.token)
+        headers: auth(other.token),
       });
       expect(res.statusCode).toBe(403);
     });
@@ -223,7 +257,7 @@ describe('알림 API와 SSE 스트림', () => {
       const before = await app.inject({
         method: 'GET',
         url: `/api/users/${userId}/notifications/unread-count`,
-        headers: auth(token)
+        headers: auth(token),
       });
       expect(before.json().data.count).toBe(0);
 
@@ -231,13 +265,13 @@ describe('알림 API와 SSE 스트림', () => {
         method: 'POST',
         url: '/api/analytics/financial-analysis',
         headers: auth(token),
-        payload: { userId, snapshotDate: '2026-01-02' }
+        payload: { userId, snapshotDate: '2026-01-02' },
       });
 
       const after = await app.inject({
         method: 'GET',
         url: `/api/users/${userId}/notifications/unread-count`,
-        headers: auth(token)
+        headers: auth(token),
       });
       expect(after.json().data.count).toBeGreaterThan(0);
     });
@@ -249,7 +283,7 @@ describe('알림 API와 SSE 스트림', () => {
       const res = await app.inject({
         method: 'GET',
         url: `/api/users/${owner.userId}/notifications/unread-count`,
-        headers: auth(other.token)
+        headers: auth(other.token),
       });
       expect(res.statusCode).toBe(403);
     });
@@ -260,7 +294,7 @@ describe('알림 API와 SSE 스트림', () => {
       const res = await app.inject({
         method: 'POST',
         url: `/api/users/${userId}/notifications/00000000-0000-0000-0000-000000000000/read`,
-        headers: auth(token)
+        headers: auth(token),
       });
       expect(res.statusCode).toBe(404);
       expect(res.json().error.code).toBe('NOTIFICATION_NOT_FOUND');
@@ -275,7 +309,7 @@ describe('알림 API와 SSE 스트림', () => {
         method: 'POST',
         url: '/api/admin/notifications/prune',
         headers: auth(token),
-        payload: { retentionDays: 30, now: '2026-06-01 00:00:00' }
+        payload: { retentionDays: 30, now: '2026-06-01 00:00:00' },
       });
       expect(res.statusCode).toBe(403);
     });
@@ -287,7 +321,7 @@ describe('알림 API와 SSE 스트림', () => {
       const loginRes = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        payload: { email: 'prune-admin@example.com', password: 'correct-horse' }
+        payload: { email: 'prune-admin@example.com', password: 'correct-horse' },
       });
       const adminToken = loginRes.json().data.token;
 
@@ -295,7 +329,7 @@ describe('알림 API와 SSE 스트림', () => {
         method: 'POST',
         url: '/api/admin/notifications/prune',
         headers: auth(adminToken),
-        payload: { retentionDays: 30, now: '2026-06-01 00:00:00' }
+        payload: { retentionDays: 30, now: '2026-06-01 00:00:00' },
       });
 
       expect(res.statusCode).toBe(200);
@@ -307,7 +341,11 @@ describe('알림 API와 SSE 스트림', () => {
     it('인증된 사용자는 티켓을 발급받는다', async () => {
       const { token } = await registerAndLogin('t1@example.com');
 
-      const res = await app.inject({ method: 'POST', url: '/api/notifications/ticket', headers: auth(token) });
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/notifications/ticket',
+        headers: auth(token),
+      });
       expect(res.statusCode).toBe(200);
       expect(typeof res.json().data.ticket).toBe('string');
     });
@@ -323,7 +361,10 @@ describe('알림 API와 SSE 스트림', () => {
     });
 
     it('위조 티켓으로 접속하면 401이다', async () => {
-      const res = await app.inject({ method: 'GET', url: '/api/notifications/stream?ticket=not-a-real-ticket' });
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/notifications/stream?ticket=not-a-real-ticket',
+      });
       expect(res.statusCode).toBe(401);
     });
   });
@@ -362,7 +403,7 @@ describe('알림 API와 SSE 스트림', () => {
           method: 'POST',
           url: '/api/analytics/financial-analysis',
           headers: auth(token),
-          payload: { userId, snapshotDate: '2026-01-02' }
+          payload: { userId, snapshotDate: '2026-01-02' },
         });
 
         const received = await client.waitFor('event: notification');
@@ -381,7 +422,10 @@ describe('알림 API와 SSE 스트림', () => {
       await client.waitFor('event: connected');
       client.close();
 
-      const reuse = await app.inject({ method: 'GET', url: `/api/notifications/stream?ticket=${ticket}` });
+      const reuse = await app.inject({
+        method: 'GET',
+        url: `/api/notifications/stream?ticket=${ticket}`,
+      });
       expect(reuse.statusCode).toBe(401);
     });
   });
@@ -396,12 +440,15 @@ describe('알림 API와 SSE 스트림', () => {
       const loginRes = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        payload: { email: 'revoke@example.com', password: 'correct-horse' }
+        payload: { email: 'revoke@example.com', password: 'correct-horse' },
       });
       const refreshToken = loginRes.json().data.refreshToken;
 
       const port = await listen();
-      const client = await StreamClient.connect(port, `/api/notifications/stream?ticket=${await issueTicketFor(token)}`);
+      const client = await StreamClient.connect(
+        port,
+        `/api/notifications/stream?ticket=${await issueTicketFor(token)}`,
+      );
 
       try {
         await client.waitFor('event: connected');
@@ -425,11 +472,14 @@ describe('알림 API와 SSE 스트림', () => {
       const otherLogin = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        payload: { email: 'revoke-other@example.com', password: 'correct-horse' }
+        payload: { email: 'revoke-other@example.com', password: 'correct-horse' },
       });
 
       const port = await listen();
-      const client = await StreamClient.connect(port, `/api/notifications/stream?ticket=${await issueTicketFor(mine.token)}`);
+      const client = await StreamClient.connect(
+        port,
+        `/api/notifications/stream?ticket=${await issueTicketFor(mine.token)}`,
+      );
 
       try {
         await client.waitFor('event: connected');
@@ -437,7 +487,7 @@ describe('알림 API와 SSE 스트림', () => {
         await app.inject({
           method: 'POST',
           url: '/api/auth/logout',
-          payload: { refreshToken: otherLogin.json().data.refreshToken }
+          payload: { refreshToken: otherLogin.json().data.refreshToken },
         });
 
         expect(hub.subscriberCount(mine.userId)).toBe(1);
@@ -451,12 +501,20 @@ describe('알림 API와 SSE 스트림', () => {
       const loginRes = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        payload: { email: 'revoke-idem@example.com', password: 'correct-horse' }
+        payload: { email: 'revoke-idem@example.com', password: 'correct-horse' },
       });
       const refreshToken = loginRes.json().data.refreshToken;
 
-      const first = await app.inject({ method: 'POST', url: '/api/auth/logout', payload: { refreshToken } });
-      const second = await app.inject({ method: 'POST', url: '/api/auth/logout', payload: { refreshToken } });
+      const first = await app.inject({
+        method: 'POST',
+        url: '/api/auth/logout',
+        payload: { refreshToken },
+      });
+      const second = await app.inject({
+        method: 'POST',
+        url: '/api/auth/logout',
+        payload: { refreshToken },
+      });
 
       expect(first.statusCode).toBe(200);
       expect(second.statusCode).toBe(200);
@@ -469,7 +527,11 @@ describe('알림 API와 SSE 스트림', () => {
 
       const codes: number[] = [];
       for (let i = 0; i < 22; i++) {
-        const res = await app.inject({ method: 'POST', url: '/api/notifications/ticket', headers: auth(token) });
+        const res = await app.inject({
+          method: 'POST',
+          url: '/api/notifications/ticket',
+          headers: auth(token),
+        });
         codes.push(res.statusCode);
       }
 
@@ -483,10 +545,22 @@ describe('알림 API와 SSE 스트림', () => {
       const second = await registerAndLogin('rl-b@example.com');
 
       for (let i = 0; i < 20; i++) {
-        await app.inject({ method: 'POST', url: '/api/notifications/ticket', headers: auth(first.token) });
+        await app.inject({
+          method: 'POST',
+          url: '/api/notifications/ticket',
+          headers: auth(first.token),
+        });
       }
-      const exhausted = await app.inject({ method: 'POST', url: '/api/notifications/ticket', headers: auth(first.token) });
-      const other = await app.inject({ method: 'POST', url: '/api/notifications/ticket', headers: auth(second.token) });
+      const exhausted = await app.inject({
+        method: 'POST',
+        url: '/api/notifications/ticket',
+        headers: auth(first.token),
+      });
+      const other = await app.inject({
+        method: 'POST',
+        url: '/api/notifications/ticket',
+        headers: auth(second.token),
+      });
 
       expect(exhausted.statusCode).toBe(429);
       expect(other.statusCode).toBe(200);
@@ -499,14 +573,17 @@ describe('알림 API와 SSE 스트림', () => {
 
       try {
         for (let i = 0; i < 5; i++) {
-          const client = await StreamClient.connect(port, `/api/notifications/stream?ticket=${await issueTicketFor(token)}`);
+          const client = await StreamClient.connect(
+            port,
+            `/api/notifications/stream?ticket=${await issueTicketFor(token)}`,
+          );
           await client.waitFor('event: connected');
           clients.push(client);
         }
 
         const overflow = await app.inject({
           method: 'GET',
-          url: `/api/notifications/stream?ticket=${await issueTicketFor(token)}`
+          url: `/api/notifications/stream?ticket=${await issueTicketFor(token)}`,
         });
         expect(overflow.statusCode).toBe(429);
         expect(overflow.json().error.code).toBe('TOO_MANY_STREAMS');
@@ -517,7 +594,7 @@ describe('알림 API와 SSE 스트림', () => {
 
         const reopened = await StreamClient.connect(
           port,
-          `/api/notifications/stream?ticket=${await issueTicketFor(token)}`
+          `/api/notifications/stream?ticket=${await issueTicketFor(token)}`,
         );
         clients.push(reopened);
         expect(await reopened.waitFor('event: connected')).toContain('HTTP/1.1 200');
@@ -544,7 +621,7 @@ describe('알림 API와 SSE 스트림', () => {
         jwtSecret: 'test-secret',
         notificationHub: hub,
         streamRegistry: streams,
-        streamLifetimeMs: 200
+        streamLifetimeMs: 200,
       });
     });
 
@@ -552,7 +629,10 @@ describe('알림 API와 SSE 스트림', () => {
       const { userId, token } = await registerAndLogin('reauth@example.com');
       const port = await listen();
 
-      const first = await StreamClient.connect(port, `/api/notifications/stream?ticket=${await issueTicketFor(token)}`);
+      const first = await StreamClient.connect(
+        port,
+        `/api/notifications/stream?ticket=${await issueTicketFor(token)}`,
+      );
       try {
         await first.waitFor('event: connected');
 
@@ -564,7 +644,10 @@ describe('알림 API와 SSE 스트림', () => {
       }
 
       // 만료로 끊긴 뒤에도 세션 자체는 살아 있으므로 새 티켓 발급과 재연결이 정상 동작해야 한다.
-      const second = await StreamClient.connect(port, `/api/notifications/stream?ticket=${await issueTicketFor(token)}`);
+      const second = await StreamClient.connect(
+        port,
+        `/api/notifications/stream?ticket=${await issueTicketFor(token)}`,
+      );
       try {
         expect(await second.waitFor('event: connected')).toContain('HTTP/1.1 200');
       } finally {
@@ -576,7 +659,10 @@ describe('알림 API와 SSE 스트림', () => {
       const { userId, token } = await registerAndLogin('reauth-live@example.com', 480);
       const port = await listen();
 
-      const client = await StreamClient.connect(port, `/api/notifications/stream?ticket=${await issueTicketFor(token)}`);
+      const client = await StreamClient.connect(
+        port,
+        `/api/notifications/stream?ticket=${await issueTicketFor(token)}`,
+      );
       try {
         await client.waitFor('event: connected');
 
@@ -591,13 +677,13 @@ describe('알림 API와 SSE 스트림', () => {
           monthlySurplus: 1_000_000,
           riskScore: 20,
           riskLevel: 'low',
-          probabilityOfDefault: 0.01
+          probabilityOfDefault: 0.01,
         });
         await app.inject({
           method: 'POST',
           url: '/api/analytics/financial-analysis',
           headers: auth(token),
-          payload: { userId, snapshotDate: '2026-01-02' }
+          payload: { userId, snapshotDate: '2026-01-02' },
         });
 
         const received = await client.waitFor('event: notification');

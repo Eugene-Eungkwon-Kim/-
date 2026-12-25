@@ -25,7 +25,7 @@ export function translateSqliteDdlToPostgres(sql: string): string {
   // 생성해 애플리케이션 레이어의 날짜 파싱 로직을 그대로 유지한다.
   out = out.replace(
     /\(datetime\('now'\)\)/g,
-    "(to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'))"
+    "(to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'))",
   );
 
   // REAL → DOUBLE PRECISION (PostgreSQL의 REAL은 4바이트 단정밀도라 정밀도가 다르다)
@@ -44,7 +44,7 @@ export function findSqliteArtifacts(sql: string): string[] {
     [/\bAUTOINCREMENT\b/, 'AUTOINCREMENT'],
     [/\bPRAGMA\b/, 'PRAGMA'],
     [/\bWITHOUT ROWID\b/, 'WITHOUT ROWID'],
-    [/\bREAL\b/, 'REAL']
+    [/\bREAL\b/, 'REAL'],
   ];
   return artifacts.filter(([re]) => re.test(sql)).map(([, name]) => name);
 }
@@ -58,7 +58,7 @@ function migrationsTableDdl(versions: Array<{ version: string; filename: string 
   const inserts = versions
     .map(
       (m) =>
-        `INSERT INTO schema_migrations (version, filename) VALUES ('${m.version}', '${m.filename}');`
+        `INSERT INTO schema_migrations (version, filename) VALUES ('${m.version}', '${m.filename}');`,
     )
     .join('\n');
 
@@ -69,7 +69,7 @@ function migrationsTableDdl(versions: Array<{ version: string; filename: string 
     "  applied_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'))",
     ');',
     '',
-    inserts
+    inserts,
   ].join('\n');
 }
 
@@ -88,7 +88,7 @@ export function generatePostgresSchema(migrationsDir: string): string {
     '-- MAARS PostgreSQL 통합 스키마',
     '-- SQLite 마이그레이션에서 자동 생성됨 — 직접 수정하지 말 것',
     `-- 원본 마이그레이션: ${migrations.length}개 (${migrations[0]?.version} ~ ${migrations[migrations.length - 1]?.version})`,
-    ''
+    '',
   ].join('\n');
 
   return [
@@ -97,6 +97,6 @@ export function generatePostgresSchema(migrationsDir: string): string {
     '',
     '-- ===== schema_migrations (마이그레이션 러너 상태) =====',
     migrationsTableDdl(migrations.map((m) => ({ version: m.version, filename: m.filename }))),
-    ''
+    '',
   ].join('\n\n');
 }

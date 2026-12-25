@@ -36,7 +36,7 @@ describe('alertTriggerService (상태 전이 기반 알림)', () => {
       monthlySurplus: 1_000_000,
       riskScore: 20, // 정상 (<= 60)
       riskLevel: 'low',
-      probabilityOfDefault: 0.01
+      probabilityOfDefault: 0.01,
     });
   }
 
@@ -54,7 +54,7 @@ describe('alertTriggerService (상태 전이 기반 알림)', () => {
     const user = await new UserRepository(pool).register({
       email: 'alert@example.com',
       name: 'Alert User',
-      password: 'correct-horse'
+      password: 'correct-horse',
     });
     userId = user.id;
 
@@ -73,7 +73,7 @@ describe('alertTriggerService (상태 전이 기반 알림)', () => {
       value: 550,
       threshold: 600,
       severity,
-      date: DATE_A
+      date: DATE_A,
     });
 
     it('none + ok → 알림 없음', () => {
@@ -198,14 +198,14 @@ describe('alertTriggerService (상태 전이 기반 알림)', () => {
         monthlySurplus: -100,
         riskScore: 85, // critical (> 80)
         riskLevel: 'high',
-        probabilityOfDefault: 0.6
+        probabilityOfDefault: 0.6,
       });
 
       const created = await evaluate();
       expect(created).toHaveLength(4);
       expect(created.every((n) => n.severity === 'critical')).toBe(true);
       expect(new Set(created.map((n) => n.metric))).toEqual(
-        new Set(['creditScore', 'financialHealthScore', 'riskScore', 'debtToIncomeRatio'])
+        new Set(['creditScore', 'financialHealthScore', 'riskScore', 'debtToIncomeRatio']),
       );
     });
 

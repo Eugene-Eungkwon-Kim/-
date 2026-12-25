@@ -5,7 +5,7 @@ import {
   issueStreamTicket,
   markNotificationRead,
   onForcedLogout,
-  type NotificationRecord
+  type NotificationRecord,
 } from '../webApiClient';
 
 /**
@@ -45,7 +45,7 @@ export interface UseNotificationStreamResult {
 
 export function useNotificationStream(
   userId: string | null,
-  createStream: StreamFactory = defaultFactory
+  createStream: StreamFactory = defaultFactory,
 ): UseNotificationStreamResult {
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -168,7 +168,7 @@ export function useNotificationStream(
     void (async () => {
       const [listResult, countResult] = await Promise.all([
         getNotifications(userId, { limit: 50 }),
-        getUnreadCount(userId)
+        getUnreadCount(userId),
       ]);
       if (cancelled) return;
       if (listResult.success) setNotifications(listResult.data);
@@ -193,7 +193,9 @@ export function useNotificationStream(
 
       // 낙관적 갱신 — 실패하면 되돌린다.
       setNotifications((current) =>
-        current.map((n) => (n.id === id && !n.readAt ? { ...n, readAt: new Date().toISOString() } : n))
+        current.map((n) =>
+          n.id === id && !n.readAt ? { ...n, readAt: new Date().toISOString() } : n,
+        ),
       );
       setUnreadCount((count) => Math.max(0, count - 1));
 
@@ -203,7 +205,7 @@ export function useNotificationStream(
         setUnreadCount(previousCount);
       }
     },
-    [userId, notifications, unreadCount]
+    [userId, notifications, unreadCount],
   );
 
   return { notifications, unreadCount, status, markRead };

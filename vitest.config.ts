@@ -16,7 +16,7 @@ export default defineConfig({
       '@repositories': path.resolve(__dirname, './src/repositories'),
       '@validation': path.resolve(__dirname, './src/validation'),
       '@api': path.resolve(__dirname, './src/api'),
-    }
+    },
   },
 
   test: {
@@ -122,5 +122,5 @@ export default defineConfig({
 
     // 변경 감지 모드
     watch: process.env.CI !== 'true',
-  }
+  },
 });

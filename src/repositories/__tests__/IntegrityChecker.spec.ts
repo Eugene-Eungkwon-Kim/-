@@ -34,26 +34,34 @@ describe('IntegrityChecker (Day 5 - Task 5: 데이터 검증 & 무결성, δ=160
         originalAmount: 100000000,
         interestRate: 3.2,
         termMonths: 120,
-        startDate: '2026-01-01'
+        startDate: '2026-01-01',
       });
 
       // 잔액이 원금을 초과하는 상태는 CHECK 제약으로 직접 차단된다
       await expect(
-        pool.query('UPDATE loans SET current_balance = original_amount + 1 WHERE id = $1', [loan.id])
+        pool.query('UPDATE loans SET current_balance = original_amount + 1 WHERE id = $1', [
+          loan.id,
+        ]),
       ).rejects.toThrow();
 
       // 음수 잔액도 CHECK 제약으로 차단된다
       await expect(
-        pool.query('UPDATE loans SET current_balance = -1 WHERE id = $1', [loan.id])
+        pool.query('UPDATE loans SET current_balance = -1 WHERE id = $1', [loan.id]),
       ).rejects.toThrow();
     });
 
     it('[T-API-A26] 입력 검증 (타입, 범위)', async () => {
       // register는 async이므로 expect(fn).toThrow()로는 잡히지 않는다 —
       // 거부된 프로미스가 미처리로 남아 다른 테스트까지 오염시킨다.
-      await expect(users.register({ email: 'not-an-email', name: 'Bad Email' })).rejects.toThrow(ValidationError);
+      await expect(users.register({ email: 'not-an-email', name: 'Bad Email' })).rejects.toThrow(
+        ValidationError,
+      );
       await expect(
-        users.register({ email: 'ok@example.com', name: 'X', financialSnapshot: { monthlyIncome: -1 } })
+        users.register({
+          email: 'ok@example.com',
+          name: 'X',
+          financialSnapshot: { monthlyIncome: -1 },
+        }),
       ).rejects.toThrow(ValidationError);
 
       await expect(
@@ -63,24 +71,36 @@ describe('IntegrityChecker (Day 5 - Task 5: 데이터 검증 & 무결성, δ=160
           originalAmount: -100,
           interestRate: 3.2,
           termMonths: 120,
-          startDate: '2026-01-01'
-        })
+          startDate: '2026-01-01',
+        }),
       ).rejects.toThrow(ValidationError);
     });
 
     it('[T-API-A27] 비즈니스 규칙 검증 (나이 18-99세)', async () => {
       // 2020년생 → 명백히 18세 미만
       await expect(
-        users.register({ email: 'too-young@example.com', name: 'Too Young', dateOfBirth: '2020-01-01' })
+        users.register({
+          email: 'too-young@example.com',
+          name: 'Too Young',
+          dateOfBirth: '2020-01-01',
+        }),
       ).rejects.toThrow(ValidationError);
 
       // 1900년생 → 명백히 99세 초과
       await expect(
-        users.register({ email: 'too-old@example.com', name: 'Too Old', dateOfBirth: '1900-01-01' })
+        users.register({
+          email: 'too-old@example.com',
+          name: 'Too Old',
+          dateOfBirth: '1900-01-01',
+        }),
       ).rejects.toThrow(ValidationError);
 
       // 유효 범위는 정상 등록
-      const valid = await users.register({ email: 'valid-age@example.com', name: 'Valid Age', dateOfBirth: '1990-01-01' });
+      const valid = await users.register({
+        email: 'valid-age@example.com',
+        name: 'Valid Age',
+        dateOfBirth: '1990-01-01',
+      });
       expect(valid.dateOfBirth).toBe('1990-01-01');
     });
 
@@ -90,8 +110,19 @@ describe('IntegrityChecker (Day 5 - Task 5: 데이터 검증 & 무결성, δ=160
         pool.query(
           `INSERT INTO loans (id, user_id, product_id, original_amount, current_balance, interest_rate, term_months, start_date, maturity_date, monthly_payment)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-          ['orphan-loan', 'non-existent-user', 'prod-1', 1000000, 1000000, 3.2, 12, '2026-01-01', '2027-01-01', 100000]
-        )
+          [
+            'orphan-loan',
+            'non-existent-user',
+            'prod-1',
+            1000000,
+            1000000,
+            3.2,
+            12,
+            '2026-01-01',
+            '2027-01-01',
+            100000,
+          ],
+        ),
       ).rejects.toThrow();
 
       // 정상 등록 후 월상환액을 우회 경로로 오염시키면 재계산값과 불일치가 감지된다
@@ -101,12 +132,15 @@ describe('IntegrityChecker (Day 5 - Task 5: 데이터 검증 & 무결성, δ=160
         originalAmount: 300000000,
         interestRate: 3.2,
         termMonths: 240,
-        startDate: '2026-01-01'
+        startDate: '2026-01-01',
       });
 
       const client = await pool.connect();
       try {
-        await client.query('UPDATE loans SET monthly_payment = monthly_payment + 12345 WHERE id = $1', [loan.id]);
+        await client.query(
+          'UPDATE loans SET monthly_payment = monthly_payment + 12345 WHERE id = $1',
+          [loan.id],
+        );
       } finally {
         client.release();
       }
@@ -125,7 +159,7 @@ describe('IntegrityChecker (Day 5 - Task 5: 데이터 검증 & 무결성, δ=160
       try {
         await client.query(
           'INSERT INTO users (id, email, name, date_of_birth) VALUES ($1, $2, $3, $4)',
-          ['legacy-user', 'legacy@example.com', 'Legacy User', '2020-01-01']
+          ['legacy-user', 'legacy@example.com', 'Legacy User', '2020-01-01'],
         );
       } finally {
         client.release();
@@ -147,13 +181,16 @@ describe('IntegrityChecker (Day 5 - Task 5: 데이터 검증 & 무결성, δ=160
         originalAmount: 300000000,
         interestRate: 3.2,
         termMonths: 240,
-        startDate: '2026-01-01'
+        startDate: '2026-01-01',
       });
       const correctPayment = loan.monthlyPayment;
 
       const client = await pool.connect();
       try {
-        await client.query('UPDATE loans SET monthly_payment = monthly_payment + 99999 WHERE id = $1', [loan.id]);
+        await client.query(
+          'UPDATE loans SET monthly_payment = monthly_payment + 99999 WHERE id = $1',
+          [loan.id],
+        );
       } finally {
         client.release();
       }
@@ -182,7 +219,7 @@ describe('IntegrityChecker (Day 5 - Task 5: 데이터 검증 & 무결성, δ=160
         originalAmount: 100000000,
         interestRate: 3.2,
         termMonths: 120,
-        startDate: '2026-01-01'
+        startDate: '2026-01-01',
       });
 
       // 무결성 검사 - 정상 상태

@@ -10,7 +10,9 @@ describe('FinancialSnapshotRepository (Day 5 - Task 4: 금융 지표 저장소, 
   let snapshots: FinancialSnapshotRepository;
   let userId: string;
 
-  const baseSnapshot = (overrides: Partial<Parameters<FinancialSnapshotRepository['recordSnapshot']>[0]> = {}) => ({
+  const baseSnapshot = (
+    overrides: Partial<Parameters<FinancialSnapshotRepository['recordSnapshot']>[0]> = {},
+  ) => ({
     userId,
     snapshotDate: '2026-01-01',
     creditScore: 750,
@@ -22,7 +24,7 @@ describe('FinancialSnapshotRepository (Day 5 - Task 4: 금융 지표 저장소, 
     riskScore: 30,
     riskLevel: 'low',
     probabilityOfDefault: 2.5,
-    ...overrides
+    ...overrides,
   });
 
   beforeEach(async () => {
@@ -30,7 +32,12 @@ describe('FinancialSnapshotRepository (Day 5 - Task 4: 금융 지표 저장소, 
     pool = await initializeTestDatabase();
     users = new UserRepository(pool);
     snapshots = new FinancialSnapshotRepository(pool);
-    const user = await users.register({ email: 'snapshot@example.com', name: 'Snapshot User', password: 'test-pass', contact: { address: {} } });
+    const user = await users.register({
+      email: 'snapshot@example.com',
+      name: 'Snapshot User',
+      password: 'test-pass',
+      contact: { address: {} },
+    });
     userId = user.id;
   });
 
@@ -67,9 +74,15 @@ describe('FinancialSnapshotRepository (Day 5 - Task 4: 금융 지표 저장소, 
     });
 
     it('[T-API-A21] 시계열 분석 (신용점수 추세)', async () => {
-      await snapshots.recordSnapshot(baseSnapshot({ snapshotDate: '2026-01-01', creditScore: 700 }));
-      await snapshots.recordSnapshot(baseSnapshot({ snapshotDate: '2026-02-01', creditScore: 730 }));
-      await snapshots.recordSnapshot(baseSnapshot({ snapshotDate: '2026-03-01', creditScore: 760 }));
+      await snapshots.recordSnapshot(
+        baseSnapshot({ snapshotDate: '2026-01-01', creditScore: 700 }),
+      );
+      await snapshots.recordSnapshot(
+        baseSnapshot({ snapshotDate: '2026-02-01', creditScore: 730 }),
+      );
+      await snapshots.recordSnapshot(
+        baseSnapshot({ snapshotDate: '2026-03-01', creditScore: 760 }),
+      );
 
       const trend = await snapshots.getTrend(userId, 'creditScore');
       expect(trend.points.map((p) => p.value)).toEqual([700, 730, 760]);
@@ -92,7 +105,12 @@ describe('FinancialSnapshotRepository (Day 5 - Task 4: 금융 지표 저장소, 
 
     it('[T-API-A23] 임계값 경고', async () => {
       await snapshots.recordSnapshot(
-        baseSnapshot({ creditScore: 450, financialHealthScore: 35, riskScore: 45, debtToIncomeRatio: 0.9 })
+        baseSnapshot({
+          creditScore: 450,
+          financialHealthScore: 35,
+          riskScore: 45,
+          debtToIncomeRatio: 0.9,
+        }),
       );
 
       const alerts = await snapshots.checkThresholds(userId);
@@ -106,10 +124,22 @@ describe('FinancialSnapshotRepository (Day 5 - Task 4: 금융 지표 저장소, 
 
     it('[T-API-A24] 성과 비교 (기간 간 지표 변화)', async () => {
       await snapshots.recordSnapshot(
-        baseSnapshot({ snapshotDate: '2026-01-01', creditScore: 650, financialHealthScore: 50, riskScore: 50, monthlySurplus: 500000 })
+        baseSnapshot({
+          snapshotDate: '2026-01-01',
+          creditScore: 650,
+          financialHealthScore: 50,
+          riskScore: 50,
+          monthlySurplus: 500000,
+        }),
       );
       await snapshots.recordSnapshot(
-        baseSnapshot({ snapshotDate: '2026-06-01', creditScore: 780, financialHealthScore: 80, riskScore: 20, monthlySurplus: 1200000 })
+        baseSnapshot({
+          snapshotDate: '2026-06-01',
+          creditScore: 780,
+          financialHealthScore: 80,
+          riskScore: 20,
+          monthlySurplus: 1200000,
+        }),
       );
 
       const comparison = await snapshots.comparePerformance(userId, '2026-01-01', '2026-06-01');

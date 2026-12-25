@@ -18,7 +18,8 @@ export async function analyzeFinancials(input: any): Promise<any> {
   const netWorth = totalAssets - totalDebt;
 
   const healthScore = Math.round(Math.max(0, 100 - debtToIncomeRatio * 50));
-  const healthGrade = healthScore >= 80 ? 'A' : healthScore >= 60 ? 'B' : healthScore >= 40 ? 'C' : 'F';
+  const healthGrade =
+    healthScore >= 80 ? 'A' : healthScore >= 60 ? 'B' : healthScore >= 40 ? 'C' : 'F';
 
   return {
     userId: input.userId,
@@ -31,7 +32,7 @@ export async function analyzeFinancials(input: any): Promise<any> {
       totalAssets,
       netWorth,
       debtToIncomeRatio: Math.round(debtToIncomeRatio * 1000) / 1000,
-      assetToDebtRatio: Math.round(assetToDebtRatio * 100) / 100
+      assetToDebtRatio: Math.round(assetToDebtRatio * 100) / 100,
     },
     financialHealthScore: healthScore,
     healthGrade,
@@ -39,25 +40,30 @@ export async function analyzeFinancials(input: any): Promise<any> {
       debtRatioScore: Math.max(0, 100 - debtToIncomeRatio * 100),
       surplusCashScore: Math.min(100, (monthlySurplus / monthlyIncome) * 300),
       assetScore: Math.min(100, assetToDebtRatio * 20),
-      creditScore: Math.min(100, 100 - debtToIncomeRatio * 50)
+      creditScore: Math.min(100, 100 - debtToIncomeRatio * 50),
     },
     savingsAnalysis: {
       currentMonthlySavings: Math.round(Math.max(0, monthlySurplus)),
       projectedSavings12Months: Math.round(Math.max(0, monthlySurplus) * 12),
       savingsGoal: 100000000,
-      savingsGoalMonths: Math.max(0, monthlySurplus) > 0 ? Math.ceil(100000000 / Math.max(0, monthlySurplus)) : 999,
+      savingsGoalMonths:
+        Math.max(0, monthlySurplus) > 0 ? Math.ceil(100000000 / Math.max(0, monthlySurplus)) : 999,
       monthlyRequiredSavings: Math.round(100000000 / 36),
-      achievable: Math.max(0, monthlySurplus) >= 100000000 / 36
+      achievable: Math.max(0, monthlySurplus) >= 100000000 / 36,
     },
     debtRepaymentPlan: {
       totalDebt,
       quickestPayoffMonths: Math.ceil(totalDebt / (monthlyIncome * 0.5)),
       balancedPayoffMonths: Math.ceil(totalDebt / (monthlyIncome * 0.2)),
-      debtFreeDate: new Date(Date.now() + Math.ceil(totalDebt / (monthlyIncome * 0.2)) * 30 * 24 * 60 * 60 * 1000)
+      debtFreeDate: new Date(
+        Date.now() + Math.ceil(totalDebt / (monthlyIncome * 0.2)) * 30 * 24 * 60 * 60 * 1000,
+      )
         .toISOString()
         .split('T')[0],
-      estimatedInterestSavings: Math.round(monthlyIncome * 0.1 * Math.ceil(totalDebt / (monthlyIncome * 0.2)) * 0.3)
+      estimatedInterestSavings: Math.round(
+        monthlyIncome * 0.1 * Math.ceil(totalDebt / (monthlyIncome * 0.2)) * 0.3,
+      ),
     },
-    recommendations: [healthScore > 70 ? '현재 추세 유지' : '재정 개선 필요']
+    recommendations: [healthScore > 70 ? '현재 추세 유지' : '재정 개선 필요'],
   };
 }

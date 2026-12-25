@@ -1,5 +1,12 @@
 import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest';
-import { getUserProfile, login, logout, onForcedLogout, setAuthToken, setRefreshTokenValue } from '../webApiClient';
+import {
+  getUserProfile,
+  login,
+  logout,
+  onForcedLogout,
+  setAuthToken,
+  setRefreshTokenValue,
+} from '../webApiClient';
 
 function fakeResponse(status: number, body: unknown) {
   return { status, json: async () => body };
@@ -30,7 +37,10 @@ describe('webApiClient (Day 9 - Task 4: 프론트엔드 토큰 영속화 & 자�
   });
 
   it('저장된 accessToken이 있으면 모듈 로드 시 복원해 이후 요청에 사용한다', async () => {
-    mockLocalStorage({ 'maars.accessToken': 'stored-access', 'maars.refreshToken': 'stored-refresh' });
+    mockLocalStorage({
+      'maars.accessToken': 'stored-access',
+      'maars.refreshToken': 'stored-refresh',
+    });
     vi.resetModules();
     const freshModule = await import('../webApiClient');
 
@@ -38,7 +48,9 @@ describe('webApiClient (Day 9 - Task 4: 프론트엔드 토큰 영속화 & 자�
     await freshModule.getUserProfile('u1');
 
     const [, options] = fetchMock.mock.calls[0];
-    expect((options?.headers as Record<string, string>).Authorization).toBe('Bearer stored-access');
+    expect((options?.headers as Record<string, string> | undefined)?.Authorization).toBe(
+      'Bearer stored-access',
+    );
   });
 
   it('401을 받으면 refresh를 시도하고 성공하면 원 요청을 재시도한다', async () => {
@@ -47,7 +59,12 @@ describe('webApiClient (Day 9 - Task 4: 프론트엔드 토큰 영속화 & 자�
 
     fetchMock
       .mockResolvedValueOnce(fakeResponse(401, { success: false, error: { code: 'UNAUTHORIZED' } })) // 원 요청
-      .mockResolvedValueOnce(fakeResponse(200, { success: true, data: { token: 'new-access', refreshToken: 'new-refresh' } })) // refresh
+      .mockResolvedValueOnce(
+        fakeResponse(200, {
+          success: true,
+          data: { token: 'new-access', refreshToken: 'new-refresh' },
+        }),
+      ) // refresh
       .mockResolvedValueOnce(fakeResponse(200, { success: true, data: { id: 'u1' } })); // 재시도
 
     const result = await getUserProfile('u1');
@@ -63,7 +80,9 @@ describe('webApiClient (Day 9 - Task 4: 프론트엔드 토큰 영속화 & 자�
 
     fetchMock
       .mockResolvedValueOnce(fakeResponse(401, { success: false, error: { code: 'UNAUTHORIZED' } }))
-      .mockResolvedValueOnce(fakeResponse(401, { success: false, error: { code: 'INVALID_REFRESH_TOKEN' } }));
+      .mockResolvedValueOnce(
+        fakeResponse(401, { success: false, error: { code: 'INVALID_REFRESH_TOKEN' } }),
+      );
 
     const onLogout = vi.fn();
     const unsubscribe = onForcedLogout(onLogout);
@@ -103,7 +122,12 @@ describe('webApiClient (Day 9 - Task 4: 프론트엔드 토큰 영속화 & 자�
   });
 
   it('login()은 정상 응답을 그대로 반환한다', async () => {
-    fetchMock.mockResolvedValue(fakeResponse(200, { success: true, data: { token: 't', refreshToken: 'r', user: { id: 'u1' } } }));
+    fetchMock.mockResolvedValue(
+      fakeResponse(200, {
+        success: true,
+        data: { token: 't', refreshToken: 'r', user: { id: 'u1' } },
+      }),
+    );
     const result = await login('a@example.com', 'pw');
     expect(result.success).toBe(true);
   });

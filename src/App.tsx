@@ -1,4 +1,4 @@
-import { useEffect, useState, FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import NotificationBell from './components/NotificationBell';
 import { useNotificationStream } from './hooks/useNotificationStream';
 import {
@@ -9,16 +9,16 @@ import {
   getTransactionHistory,
   login,
   logout,
-  LoanRecord,
+  type LoanRecord,
   onForcedLogout,
-  PortfolioSummary,
+  type PortfolioSummary,
   recordTransaction,
   registerUser,
   setAuthToken,
   setRefreshTokenValue,
   setStoredUser,
-  TransactionRecord,
-  UserProfile
+  type TransactionRecord,
+  type UserProfile,
 } from './webApiClient';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -45,7 +45,12 @@ export default function App() {
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
 
   // 로그아웃하면 user가 null이 되고, 훅이 스트림을 닫는다.
-  const { notifications, unreadCount, status: streamStatus, markRead } = useNotificationStream(user?.id ?? null);
+  const {
+    notifications,
+    unreadCount,
+    status: streamStatus,
+    markRead,
+  } = useNotificationStream(user?.id ?? null);
 
   // Day 9 - Task 4 (δ=1090): 새로고침 시 로그인 상태를 복원하고, 액세스+리프레시
   // 토큰이 모두 만료/무효화되어 webApiClient가 강제 로그아웃을 통지하면 화면에도 반영한다.
@@ -72,7 +77,12 @@ export default function App() {
   async function handleRegister(event: FormEvent) {
     event.preventDefault();
     setAuthError(null);
-    const registerResult = await registerUser({ email, name, password, creditProfile: { score: creditScore } });
+    const registerResult = await registerUser({
+      email,
+      name,
+      password,
+      creditProfile: { score: creditScore },
+    });
     if (!registerResult.success) {
       setAuthError(registerResult.error.message);
       return;
@@ -105,7 +115,10 @@ export default function App() {
   }
 
   async function refreshPortfolio(userId: string) {
-    const [portfolioResult, summaryResult] = await Promise.all([getLoanPortfolio(userId), getLoanPortfolioSummary(userId)]);
+    const [portfolioResult, summaryResult] = await Promise.all([
+      getLoanPortfolio(userId),
+      getLoanPortfolioSummary(userId),
+    ]);
     if (portfolioResult.success) setPortfolio(portfolioResult.data);
     if (summaryResult.success) setSummary(summaryResult.data);
   }
@@ -122,7 +135,12 @@ export default function App() {
       setTxnError('먼저 로그인하세요.');
       return;
     }
-    const result = await recordTransaction({ userId: user.id, transactionType: txnType, amount: txnAmount, occurredAt: todayIso() });
+    const result = await recordTransaction({
+      userId: user.id,
+      transactionType: txnType,
+      amount: txnAmount,
+      occurredAt: todayIso(),
+    });
     if (result.success) {
       await refreshTransactions(user.id);
     } else {
@@ -143,7 +161,7 @@ export default function App() {
       originalAmount: loanAmount,
       interestRate,
       termMonths,
-      startDate: todayIso()
+      startDate: todayIso(),
     });
     if (result.success) {
       await refreshPortfolio(user.id);
@@ -155,40 +173,51 @@ export default function App() {
   return (
     <div style={{ maxWidth: 640, margin: '40px auto', fontFamily: 'sans-serif', lineHeight: 1.6 }}>
       <h1>MAARS 데모</h1>
-      <p style={{ color: '#666' }}>실제 SQLite 백엔드(Fastify + 서비스 계층, JWT 인증)와 연동된 최소 데모입니다.</p>
+      <p style={{ color: '#666' }}>
+        실제 SQLite 백엔드(Fastify + 서비스 계층, JWT 인증)와 연동된 최소 데모입니다.
+      </p>
 
       <section style={{ marginBottom: 32, padding: 16, border: '1px solid #ddd', borderRadius: 8 }}>
         <h2>1. 회원가입 / 로그인</h2>
         {user ? (
           <p>
-            ✅ 로그인됨: <strong>{user.name}</strong> ({user.email}) — 신용등급 {user.creditProfile.grade ?? '-'}{' '}
-            <button onClick={handleLogout}>로그아웃</button>
+            ✅ 로그인됨: <strong>{user.name}</strong> ({user.email}) — 신용등급{' '}
+            {user.creditProfile.grade ?? '-'}{' '}
+            <button type="button" onClick={handleLogout}>
+              로그아웃
+            </button>
           </p>
         ) : (
           <>
             <form onSubmit={handleRegister}>
               <div>
                 <label>
-                  이메일{' '}
-                  <input value={email} onChange={(e) => setEmail(e.target.value)} />
+                  이메일 <input value={email} onChange={(e) => setEmail(e.target.value)} />
                 </label>
               </div>
               <div>
                 <label>
                   비밀번호{' '}
-                  <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
                 </label>
               </div>
               <div>
                 <label>
-                  이름{' '}
-                  <input value={name} onChange={(e) => setName(e.target.value)} />
+                  이름 <input value={name} onChange={(e) => setName(e.target.value)} />
                 </label>
               </div>
               <div>
                 <label>
                   신용점수{' '}
-                  <input type="number" value={creditScore} onChange={(e) => setCreditScore(Number(e.target.value))} />
+                  <input
+                    type="number"
+                    value={creditScore}
+                    onChange={(e) => setCreditScore(Number(e.target.value))}
+                  />
                 </label>
               </div>
               <button type="submit">회원가입 (자동 로그인)</button>
@@ -207,19 +236,32 @@ export default function App() {
           <div>
             <label>
               대출금액{' '}
-              <input type="number" value={loanAmount} onChange={(e) => setLoanAmount(Number(e.target.value))} />
+              <input
+                type="number"
+                value={loanAmount}
+                onChange={(e) => setLoanAmount(Number(e.target.value))}
+              />
             </label>
           </div>
           <div>
             <label>
               금리(%){' '}
-              <input type="number" step="0.1" value={interestRate} onChange={(e) => setInterestRate(Number(e.target.value))} />
+              <input
+                type="number"
+                step="0.1"
+                value={interestRate}
+                onChange={(e) => setInterestRate(Number(e.target.value))}
+              />
             </label>
           </div>
           <div>
             <label>
               기간(개월){' '}
-              <input type="number" value={termMonths} onChange={(e) => setTermMonths(Number(e.target.value))} />
+              <input
+                type="number"
+                value={termMonths}
+                onChange={(e) => setTermMonths(Number(e.target.value))}
+              />
             </label>
           </div>
           <button type="submit" disabled={!user}>
@@ -231,13 +273,13 @@ export default function App() {
 
       <section style={{ padding: 16, border: '1px solid #ddd', borderRadius: 8 }}>
         <h2>3. 대출 포트폴리오</h2>
-        <button onClick={() => user && refreshPortfolio(user.id)} disabled={!user}>
+        <button type="button" onClick={() => user && refreshPortfolio(user.id)} disabled={!user}>
           새로고침
         </button>
         {summary && (
           <p>
-            총 {summary.loanCount}건 · 원금 합계 {summary.totalOriginalAmount.toLocaleString()}원 · 잔액 합계{' '}
-            {summary.totalCurrentBalance.toLocaleString()}원
+            총 {summary.loanCount}건 · 원금 합계 {summary.totalOriginalAmount.toLocaleString()}원 ·
+            잔액 합계 {summary.totalCurrentBalance.toLocaleString()}원
           </p>
         )}
         <ul>
@@ -256,7 +298,10 @@ export default function App() {
           <div>
             <label>
               유형{' '}
-              <select value={txnType} onChange={(e) => setTxnType(e.target.value as TransactionRecord['transactionType'])}>
+              <select
+                value={txnType}
+                onChange={(e) => setTxnType(e.target.value as TransactionRecord['transactionType'])}
+              >
                 <option value="deposit">입금</option>
                 <option value="withdrawal">출금</option>
               </select>
@@ -265,13 +310,22 @@ export default function App() {
           <div>
             <label>
               금액{' '}
-              <input type="number" value={txnAmount} onChange={(e) => setTxnAmount(Number(e.target.value))} />
+              <input
+                type="number"
+                value={txnAmount}
+                onChange={(e) => setTxnAmount(Number(e.target.value))}
+              />
             </label>
           </div>
           <button type="submit" disabled={!user}>
             기록
           </button>
-          <button type="button" onClick={() => user && refreshTransactions(user.id)} disabled={!user} style={{ marginLeft: 8 }}>
+          <button
+            type="button"
+            onClick={() => user && refreshTransactions(user.id)}
+            disabled={!user}
+            style={{ marginLeft: 8 }}
+          >
             새로고침
           </button>
         </form>
@@ -279,8 +333,8 @@ export default function App() {
         <ul>
           {transactions.map((txn) => (
             <li key={txn.id}>
-              [{txn.occurredAt}] {txn.transactionType === 'deposit' ? '입금' : txn.transactionType}: {txn.amount.toLocaleString()}원 (
-              {txn.status})
+              [{txn.occurredAt}] {txn.transactionType === 'deposit' ? '입금' : txn.transactionType}:{' '}
+              {txn.amount.toLocaleString()}원 ({txn.status})
             </li>
           ))}
         </ul>

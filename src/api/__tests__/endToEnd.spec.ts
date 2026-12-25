@@ -5,7 +5,12 @@ import path from 'node:path';
 import type { Pool } from 'pg';
 import { initializeTestDatabase, cleanupTestDatabase } from '@db/__tests__/testDatabase';
 import { getUserProfile, registerUser, updateUserProfile } from '@api/userService';
-import { applyForLoan, detectDelinquentLoans, getLoanPortfolio, recordLoanPayment } from '@api/loanService';
+import {
+  applyForLoan,
+  detectDelinquentLoans,
+  getLoanPortfolio,
+  recordLoanPayment,
+} from '@api/loanService';
 import { recordTransaction, getTransactionSummary } from '@api/transactionService';
 import { getSnapshotTrend, runRiskAssessment } from '@api/financialAnalyticsService';
 import { createBackup, runIntegrityCheck } from '@api/adminService';
@@ -35,7 +40,12 @@ describe('End-to-End Service Integration (Day 6 - Task 7: 종단 통합 테스�
         name: 'E2E Full User',
         password: 'test-password-123',
         creditProfile: { score: 720 },
-        financialSnapshot: { monthlyIncome: 6000000, totalDebt: 30000000, totalAssets: 400000000, savingsRate: 20 }
+        financialSnapshot: {
+          monthlyIncome: 6000000,
+          totalDebt: 30000000,
+          totalAssets: 400000000,
+          savingsRate: 20,
+        },
       });
       expect(registered.success).toBe(true);
       const userId = registered.success ? registered.data.id : '';
@@ -46,11 +56,16 @@ describe('End-to-End Service Integration (Day 6 - Task 7: 종단 통합 테스�
         originalAmount: 300000000,
         interestRate: 3.2,
         termMonths: 240,
-        startDate: '2026-01-01'
+        startDate: '2026-01-01',
       });
       expect(loan.success).toBe(true);
 
-      const txn = await recordTransaction(pool, { userId, transactionType: 'deposit', amount: 1000000, occurredAt: '2026-01-05' });
+      const txn = await recordTransaction(pool, {
+        userId,
+        transactionType: 'deposit',
+        amount: 1000000,
+        occurredAt: '2026-01-05',
+      });
       expect(txn.success).toBe(true);
 
       const risk = await runRiskAssessment(pool, userId, '2026-01-05');
@@ -62,7 +77,11 @@ describe('End-to-End Service Integration (Day 6 - Task 7: 종단 통합 테스�
     });
 
     it('[T-SVC-702] 낙관적 락 충돌이 서비스 계층까지 전파된다', async () => {
-      const created = await registerUser(pool, { email: 'e2e-lock@example.com', name: 'E2E Lock User', password: 'test-password-123' });
+      const created = await registerUser(pool, {
+        email: 'e2e-lock@example.com',
+        name: 'E2E Lock User',
+        password: 'test-password-123',
+      });
       const userId = created.success ? created.data.id : '';
 
       const firstWriter = await updateUserProfile(pool, userId, { name: 'First Writer' }, 1);
@@ -79,7 +98,11 @@ describe('End-to-End Service Integration (Day 6 - Task 7: 종단 통합 테스�
     });
 
     it('[T-SVC-703] 대출 연체 감지 → 이력 기록 → 무결성 체크 연동', async () => {
-      const created = await registerUser(pool, { email: 'e2e-delinquent@example.com', name: 'E2E Delinquent User', password: 'test-password-123' });
+      const created = await registerUser(pool, {
+        email: 'e2e-delinquent@example.com',
+        name: 'E2E Delinquent User',
+        password: 'test-password-123',
+      });
       const userId = created.success ? created.data.id : '';
 
       const loan = await applyForLoan(pool, {
@@ -88,7 +111,7 @@ describe('End-to-End Service Integration (Day 6 - Task 7: 종단 통합 테스�
         originalAmount: 50000000,
         interestRate: 3.5,
         termMonths: 60,
-        startDate: '2020-01-01' // 오래 전 대출 → 다음 상환일이 이미 지남
+        startDate: '2020-01-01', // 오래 전 대출 → 다음 상환일이 이미 지남
       });
       expect(loan.success).toBe(true);
       const loanId = loan.success ? loan.data.id : '';
@@ -112,9 +135,20 @@ describe('End-to-End Service Integration (Day 6 - Task 7: 종단 통합 테스�
     });
 
     it('[T-SVC-704] 백업 → 복구 → 복구된 DB로 서비스 재조회', async () => {
-      const created = await registerUser(pool, { email: 'e2e-backup@example.com', name: 'E2E Backup User', password: 'test-password-123' });
+      const created = await registerUser(pool, {
+        email: 'e2e-backup@example.com',
+        name: 'E2E Backup User',
+        password: 'test-password-123',
+      });
       const userId = created.success ? created.data.id : '';
-      await applyForLoan(pool, { userId, productId: 'p1', originalAmount: 100000000, interestRate: 3.2, termMonths: 120, startDate: '2026-01-01' });
+      await applyForLoan(pool, {
+        userId,
+        productId: 'p1',
+        originalAmount: 100000000,
+        interestRate: 3.2,
+        termMonths: 120,
+        startDate: '2026-01-01',
+      });
 
       const backup = await createBackup(pool, backupDir);
       expect(backup.success).toBe(true);
@@ -132,16 +166,34 @@ describe('End-to-End Service Integration (Day 6 - Task 7: 종단 통합 테스�
 
       // 복원 경로는 스크립트를 온전히 꺼내오는 데까지 책임진다.
       const restoredPath = path.join(backupDir, 'restored.sql');
-      await new BackupManager(pool, backupDir).restoreFromBackup(backup.success ? backup.data.id : '', restoredPath);
+      await new BackupManager(pool, backupDir).restoreFromBackup(
+        backup.success ? backup.data.id : '',
+        restoredPath,
+      );
       expect(fs.readFileSync(restoredPath, 'utf-8')).toBe(dump);
     });
 
     it('[T-SVC-705] 여러 서비스가 동일 DB 상태를 즉시 공유한다', async () => {
-      const created = await registerUser(pool, { email: 'e2e-shared@example.com', name: 'E2E Shared User', password: 'test-password-123', financialSnapshot: { monthlyIncome: 5000000 } });
+      const created = await registerUser(pool, {
+        email: 'e2e-shared@example.com',
+        name: 'E2E Shared User',
+        password: 'test-password-123',
+        financialSnapshot: { monthlyIncome: 5000000 },
+      });
       const userId = created.success ? created.data.id : '';
 
-      await recordTransaction(pool, { userId, transactionType: 'deposit', amount: 1000000, occurredAt: '2026-01-01' });
-      await recordTransaction(pool, { userId, transactionType: 'withdrawal', amount: 300000, occurredAt: '2026-01-02' });
+      await recordTransaction(pool, {
+        userId,
+        transactionType: 'deposit',
+        amount: 1000000,
+        occurredAt: '2026-01-01',
+      });
+      await recordTransaction(pool, {
+        userId,
+        transactionType: 'withdrawal',
+        amount: 300000,
+        occurredAt: '2026-01-02',
+      });
 
       const summary = await getTransactionSummary(pool, userId);
       expect(summary.success).toBe(true);
@@ -157,17 +209,33 @@ describe('End-to-End Service Integration (Day 6 - Task 7: 종단 통합 테스�
         name: 'E2E Health User',
         password: 'test-password-123',
         creditProfile: { score: 750 },
-        financialSnapshot: { monthlyIncome: 5000000, totalDebt: 20000000, totalAssets: 200000000 }
+        financialSnapshot: { monthlyIncome: 5000000, totalDebt: 20000000, totalAssets: 200000000 },
       });
       const userId = created.success ? created.data.id : '';
 
-      await applyForLoan(pool, { userId, productId: 'p1', originalAmount: 100000000, interestRate: 3.2, termMonths: 120, startDate: '2026-01-01' });
-      await recordTransaction(pool, { userId, transactionType: 'deposit', amount: 500000, occurredAt: '2026-01-05' });
+      await applyForLoan(pool, {
+        userId,
+        productId: 'p1',
+        originalAmount: 100000000,
+        interestRate: 3.2,
+        termMonths: 120,
+        startDate: '2026-01-01',
+      });
+      await recordTransaction(pool, {
+        userId,
+        transactionType: 'deposit',
+        amount: 500000,
+        occurredAt: '2026-01-05',
+      });
       await runRiskAssessment(pool, userId, '2026-01-05');
 
       const loanPortfolio = await getLoanPortfolio(pool, userId);
       const loanId = loanPortfolio.success ? loanPortfolio.data[0].id : '';
-      await recordLoanPayment(pool, loanId, { paymentDate: '2026-02-01', principal: 500000, interest: 300000 });
+      await recordLoanPayment(pool, loanId, {
+        paymentDate: '2026-02-01',
+        principal: 500000,
+        interest: 300000,
+      });
 
       const integrity = await runIntegrityCheck(pool, '2026-07-01');
       expect(integrity.success).toBe(true);

@@ -32,11 +32,13 @@ describe('UserRepository - Encryption Integration', () => {
         email: 'test@example.com',
         name: 'Test User',
         password: 'test-password-123',
-        contact: { address: {} }
+        contact: { address: {} },
       });
 
       // 데이터베이스에서 직접 암호화된 이메일을 확인
-      const result = await pool.query('SELECT encrypted_email FROM users WHERE id = $1', [profile.id]);
+      const result = await pool.query('SELECT encrypted_email FROM users WHERE id = $1', [
+        profile.id,
+      ]);
       const row = result.rows[0] as { encrypted_email: string };
 
       expect(row.encrypted_email).toBeTruthy();
@@ -54,12 +56,14 @@ describe('UserRepository - Encryption Integration', () => {
         password: 'test-password-123',
         contact: {
           phone: '010-1234-5678',
-          address: {}
-        }
+          address: {},
+        },
       });
 
       // 데이터베이스에서 직접 암호화된 전화번호 확인
-      const result = await pool.query('SELECT encrypted_phone FROM users WHERE id = $1', [profile.id]);
+      const result = await pool.query('SELECT encrypted_phone FROM users WHERE id = $1', [
+        profile.id,
+      ]);
       const row = result.rows[0] as { encrypted_phone: string | null };
 
       expect(row.encrypted_phone).toBeTruthy();
@@ -74,7 +78,7 @@ describe('UserRepository - Encryption Integration', () => {
         email: 'john@example.com',
         name: 'John Doe',
         password: 'password-123',
-        contact: { address: {} }
+        contact: { address: {} },
       });
 
       const retrieved = await userRepository.getProfile(registered.id);
@@ -89,8 +93,8 @@ describe('UserRepository - Encryption Integration', () => {
         password: 'password-123',
         contact: {
           phone: '02-1234-5678',
-          address: {}
-        }
+          address: {},
+        },
       });
 
       const retrieved = await userRepository.getProfile(registered.id);
@@ -103,10 +107,12 @@ describe('UserRepository - Encryption Integration', () => {
         email: 'nophone@example.com',
         name: 'No Phone User',
         password: 'password-123',
-        contact: { address: {} }
+        contact: { address: {} },
       });
 
-      const result = await pool.query('SELECT encrypted_phone FROM users WHERE id = $1', [profile.id]);
+      const result = await pool.query('SELECT encrypted_phone FROM users WHERE id = $1', [
+        profile.id,
+      ]);
       const row = result.rows[0] as { encrypted_phone: string | null };
 
       expect(row.encrypted_phone).toBeNull();
@@ -117,10 +123,12 @@ describe('UserRepository - Encryption Integration', () => {
         email: 'version@example.com',
         name: 'Version Test',
         password: 'password-123',
-        contact: { address: {} }
+        contact: { address: {} },
       });
 
-      const result = await pool.query('SELECT encryption_version FROM users WHERE id = $1', [profile.id]);
+      const result = await pool.query('SELECT encryption_version FROM users WHERE id = $1', [
+        profile.id,
+      ]);
       const row = result.rows[0] as { encryption_version: number };
 
       expect(row.encryption_version).toBe(1);
@@ -135,8 +143,8 @@ describe('UserRepository - Encryption Integration', () => {
         password: 'password-123',
         contact: {
           phone: '010-1111-1111',
-          address: {}
-        }
+          address: {},
+        },
       });
 
       const updated = await userRepository.updateProfile(
@@ -144,16 +152,18 @@ describe('UserRepository - Encryption Integration', () => {
         {
           contact: {
             phone: '010-2222-2222',
-            address: {}
-          }
+            address: {},
+          },
         },
-        registered.metadata.version
+        registered.metadata.version,
       );
 
       expect(updated.contact.phone).toBe('010-2222-2222');
 
       // 데이터베이스에서 암호화된 값 확인
-      const result = await pool.query('SELECT encrypted_phone FROM users WHERE id = $1', [registered.id]);
+      const result = await pool.query('SELECT encrypted_phone FROM users WHERE id = $1', [
+        registered.id,
+      ]);
       const row = result.rows[0] as { encrypted_phone: string };
 
       const decrypted = decrypt(row.encrypted_phone);
@@ -167,8 +177,8 @@ describe('UserRepository - Encryption Integration', () => {
         password: 'password-123',
         contact: {
           phone: '010-1111-1111',
-          address: {}
-        }
+          address: {},
+        },
       });
 
       const updated = await userRepository.updateProfile(
@@ -176,10 +186,10 @@ describe('UserRepository - Encryption Integration', () => {
         {
           contact: {
             phone: undefined,
-            address: {}
-          }
+            address: {},
+          },
         },
-        registered.metadata.version
+        registered.metadata.version,
       );
 
       // 전화번호는 undefined이므로 변경되지 않음 (setIfChanged에서 걸러짐)
@@ -193,8 +203,8 @@ describe('UserRepository - Encryption Integration', () => {
         password: 'password-123',
         contact: {
           phone: '010-1111-1111',
-          address: {}
-        }
+          address: {},
+        },
       });
 
       // updateProfile에 null을 전달하면 검증 에러가 발생할 수 있음
@@ -205,10 +215,10 @@ describe('UserRepository - Encryption Integration', () => {
           {
             contact: {
               phone: null as any,
-              address: {}
-            }
+              address: {},
+            },
           },
-          registered.metadata.version
+          registered.metadata.version,
         );
       }).not.toThrow(); // 또는 이를 던질 수도 있음
     });
@@ -220,21 +230,25 @@ describe('UserRepository - Encryption Integration', () => {
         email: 'user1@example.com',
         name: 'User 1',
         password: 'password-123',
-        contact: { address: {} }
+        contact: { address: {} },
       });
 
       const user2 = await userRepository.register({
         email: 'user2@example.com',
         name: 'User 2',
         password: 'password-123',
-        contact: { address: {} }
+        contact: { address: {} },
       });
 
       // 같은 이메일이라도 다르게 암호화된다 (다른 IV 때문)
-      const result1 = await pool.query('SELECT encrypted_email FROM users WHERE id = $1', [user1.id]);
+      const result1 = await pool.query('SELECT encrypted_email FROM users WHERE id = $1', [
+        user1.id,
+      ]);
       const row1 = result1.rows[0] as { encrypted_email: string };
 
-      const result2 = await pool.query('SELECT encrypted_email FROM users WHERE id = $1', [user2.id]);
+      const result2 = await pool.query('SELECT encrypted_email FROM users WHERE id = $1', [
+        user2.id,
+      ]);
       const row2 = result2.rows[0] as { encrypted_email: string };
 
       expect(row1.encrypted_email).not.toBe(row2.encrypted_email);
@@ -249,7 +263,7 @@ describe('UserRepository - Encryption Integration', () => {
         email: 'findme@example.com',
         name: 'Find Me',
         password: 'password-123',
-        contact: { address: {} }
+        contact: { address: {} },
       });
 
       // verifyPassword는 평문 email 열을 사용하여 검색
@@ -266,7 +280,7 @@ describe('UserRepository - Encryption Integration', () => {
         email: specialEmail,
         name: 'Special Email',
         password: 'password-123',
-        contact: { address: {} }
+        contact: { address: {} },
       });
 
       const retrieved = await userRepository.getProfile(profile.id);
@@ -281,8 +295,8 @@ describe('UserRepository - Encryption Integration', () => {
         password: 'password-123',
         contact: {
           phone: longPhone,
-          address: {}
-        }
+          address: {},
+        },
       });
 
       const retrieved = await userRepository.getProfile(profile.id);
@@ -295,7 +309,7 @@ describe('UserRepository - Encryption Integration', () => {
         email: unicodeEmail,
         name: 'Unicode Email',
         password: 'password-123',
-        contact: { address: {} }
+        contact: { address: {} },
       });
 
       const retrieved = await userRepository.getProfile(profile.id);

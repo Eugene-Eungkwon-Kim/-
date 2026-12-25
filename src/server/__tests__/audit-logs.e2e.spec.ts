@@ -33,10 +33,21 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
     delete process.env.ENCRYPTION_KEY;
   });
 
-  async function registerAndLogin(email: string, name: string): Promise<{ userId: string; token: string }> {
-    const registerRes = await app.inject({ method: 'POST', url: '/api/users', payload: { email, name, password: 'test-password-123' } });
+  async function registerAndLogin(
+    email: string,
+    name: string,
+  ): Promise<{ userId: string; token: string }> {
+    const registerRes = await app.inject({
+      method: 'POST',
+      url: '/api/users',
+      payload: { email, name, password: 'test-password-123' },
+    });
     const userId = registerRes.json().data.id;
-    const loginRes = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email, password: 'test-password-123' } });
+    const loginRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { email, password: 'test-password-123' },
+    });
     return { userId, token: loginRes.json().data.token };
   }
 
@@ -51,7 +62,7 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
       const res = await app.inject({
         method: 'GET',
         url: '/api/admin/audit-logs',
-        headers: authHeader(token)
+        headers: authHeader(token),
       });
 
       expect(res.statusCode).toBe(403);
@@ -59,20 +70,20 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
 
     it('관리자는 감사 로그를 조회할 수 있다', async () => {
       const { userId } = await registerAndLogin('admin@example.com', 'Admin User');
-      await pool.query("UPDATE users SET role = $1 WHERE id = $2", ['admin', userId]);
+      await pool.query('UPDATE users SET role = $1 WHERE id = $2', ['admin', userId]);
 
       // 관리자로 재로그인
       const loginRes = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        payload: { email: 'admin@example.com', password: 'test-password-123' }
+        payload: { email: 'admin@example.com', password: 'test-password-123' },
       });
       const adminToken = loginRes.json().data.token;
 
       const res = await app.inject({
         method: 'GET',
         url: '/api/admin/audit-logs',
-        headers: authHeader(adminToken)
+        headers: authHeader(adminToken),
       });
 
       expect(res.statusCode).toBe(200);
@@ -88,8 +99,8 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
 
       // 사용자가 없으므로 먼저 users 테이블에 삽입
       await pool.query(
-        "INSERT INTO users (id, email, name) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING",
-        [testUserId, 'test@example.com', 'Test User']
+        'INSERT INTO users (id, email, name) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING',
+        [testUserId, 'test@example.com', 'Test User'],
       );
 
       auditLogger.log({
@@ -101,7 +112,7 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
         changesAfter: { email: 'user1@example.com' },
         metadataIp: '192.168.1.1',
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
 
       auditLogger.log({
@@ -113,7 +124,7 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
         changesAfter: { status: 'repaid' },
         metadataIp: '192.168.1.2',
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
 
       auditLogger.log({
@@ -125,25 +136,25 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
         changesAfter: { balance: 90000 },
         metadataIp: null,
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
     });
 
     it('모든 감사 로그를 조회할 수 있다', async () => {
       const { userId } = await registerAndLogin('admin@example.com', 'Admin User');
-      await pool.query("UPDATE users SET role = $1 WHERE id = $2", ['admin', userId]);
+      await pool.query('UPDATE users SET role = $1 WHERE id = $2', ['admin', userId]);
 
       const loginRes = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        payload: { email: 'admin@example.com', password: 'test-password-123' }
+        payload: { email: 'admin@example.com', password: 'test-password-123' },
       });
       const adminToken = loginRes.json().data.token;
 
       const res = await app.inject({
         method: 'GET',
         url: '/api/admin/audit-logs',
-        headers: authHeader(adminToken)
+        headers: authHeader(adminToken),
       });
 
       expect(res.statusCode).toBe(200);
@@ -153,25 +164,25 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
 
     it('페이지네이션을 지원한다', async () => {
       const { userId } = await registerAndLogin('admin@example.com', 'Admin User');
-      await pool.query("UPDATE users SET role = $1 WHERE id = $2", ['admin', userId]);
+      await pool.query('UPDATE users SET role = $1 WHERE id = $2', ['admin', userId]);
 
       const loginRes = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        payload: { email: 'admin@example.com', password: 'test-password-123' }
+        payload: { email: 'admin@example.com', password: 'test-password-123' },
       });
       const adminToken = loginRes.json().data.token;
 
       const page1 = await app.inject({
         method: 'GET',
         url: '/api/admin/audit-logs?limit=2&offset=0',
-        headers: authHeader(adminToken)
+        headers: authHeader(adminToken),
       });
 
       const page2 = await app.inject({
         method: 'GET',
         url: '/api/admin/audit-logs?limit=2&offset=2',
-        headers: authHeader(adminToken)
+        headers: authHeader(adminToken),
       });
 
       expect(page1.statusCode).toBe(200);
@@ -183,19 +194,19 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
 
     it('액션으로 필터링할 수 있다', async () => {
       const { userId } = await registerAndLogin('admin@example.com', 'Admin User');
-      await pool.query("UPDATE users SET role = $1 WHERE id = $2", ['admin', userId]);
+      await pool.query('UPDATE users SET role = $1 WHERE id = $2', ['admin', userId]);
 
       const loginRes = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        payload: { email: 'admin@example.com', password: 'test-password-123' }
+        payload: { email: 'admin@example.com', password: 'test-password-123' },
       });
       const adminToken = loginRes.json().data.token;
 
       const res = await app.inject({
         method: 'GET',
         url: '/api/admin/audit-logs?action=PAYMENT',
-        headers: authHeader(adminToken)
+        headers: authHeader(adminToken),
       });
 
       expect(res.statusCode).toBe(200);
@@ -205,19 +216,19 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
 
     it('리소스 타입으로 필터링할 수 있다', async () => {
       const { userId } = await registerAndLogin('admin@example.com', 'Admin User');
-      await pool.query("UPDATE users SET role = $1 WHERE id = $2", ['admin', userId]);
+      await pool.query('UPDATE users SET role = $1 WHERE id = $2', ['admin', userId]);
 
       const loginRes = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        payload: { email: 'admin@example.com', password: 'test-password-123' }
+        payload: { email: 'admin@example.com', password: 'test-password-123' },
       });
       const adminToken = loginRes.json().data.token;
 
       const res = await app.inject({
         method: 'GET',
         url: '/api/admin/audit-logs?resourceType=loan',
-        headers: authHeader(adminToken)
+        headers: authHeader(adminToken),
       });
 
       expect(res.statusCode).toBe(200);
@@ -230,8 +241,8 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
     beforeEach(async () => {
       const testUserId = 'test-user-id';
       await pool.query(
-        "INSERT INTO users (id, email, name) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING",
-        [testUserId, 'test@example.com', 'Test User']
+        'INSERT INTO users (id, email, name) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING',
+        [testUserId, 'test@example.com', 'Test User'],
       );
 
       for (let i = 0; i < 3; i++) {
@@ -244,26 +255,26 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
           changesAfter: { amount: 1000000 * (i + 1) },
           metadataIp: null,
           status: 'success',
-          errorMessage: null
+          errorMessage: null,
         });
       }
     });
 
     it('특정 사용자의 감사 로그를 조회할 수 있다', async () => {
       const { userId } = await registerAndLogin('admin@example.com', 'Admin User');
-      await pool.query("UPDATE users SET role = $1 WHERE id = $2", ['admin', userId]);
+      await pool.query('UPDATE users SET role = $1 WHERE id = $2', ['admin', userId]);
 
       const loginRes = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        payload: { email: 'admin@example.com', password: 'test-password-123' }
+        payload: { email: 'admin@example.com', password: 'test-password-123' },
       });
       const adminToken = loginRes.json().data.token;
 
       const res = await app.inject({
         method: 'GET',
         url: '/api/admin/audit-logs/user/test-user-id',
-        headers: authHeader(adminToken)
+        headers: authHeader(adminToken),
       });
 
       expect(res.statusCode).toBe(200);
@@ -277,8 +288,8 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
     beforeEach(async () => {
       const testUserId = 'test-user-id';
       await pool.query(
-        "INSERT INTO users (id, email, name) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING",
-        [testUserId, 'test@example.com', 'Test User']
+        'INSERT INTO users (id, email, name) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING',
+        [testUserId, 'test@example.com', 'Test User'],
       );
 
       auditLogger.log({
@@ -290,7 +301,7 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
         changesAfter: { amount: 1000000, status: 'active' },
         metadataIp: null,
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
 
       auditLogger.log({
@@ -302,25 +313,25 @@ describe('Audit Logs API (Day 13 - Task G)', () => {
         changesAfter: { status: 'repaid' },
         metadataIp: null,
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
     });
 
     it('특정 리소스의 모든 변경 이력을 조회할 수 있다', async () => {
       const { userId } = await registerAndLogin('admin@example.com', 'Admin User');
-      await pool.query("UPDATE users SET role = $1 WHERE id = $2", ['admin', userId]);
+      await pool.query('UPDATE users SET role = $1 WHERE id = $2', ['admin', userId]);
 
       const loginRes = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        payload: { email: 'admin@example.com', password: 'test-password-123' }
+        payload: { email: 'admin@example.com', password: 'test-password-123' },
       });
       const adminToken = loginRes.json().data.token;
 
       const res = await app.inject({
         method: 'GET',
         url: '/api/admin/audit-logs/resource/loan-1',
-        headers: authHeader(adminToken)
+        headers: authHeader(adminToken),
       });
 
       expect(res.statusCode).toBe(200);

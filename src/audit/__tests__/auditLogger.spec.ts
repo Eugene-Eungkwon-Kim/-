@@ -20,10 +20,12 @@ describe('AuditLogger', () => {
     auditLogger = new AuditLogger(pool);
 
     // 테스트용 사용자 삽입
-    await pool.query(
-      'INSERT INTO users (id, email, name, password_hash) VALUES ($1, $2, $3, $4)',
-      [testUserId, 'test@example.com', 'Test User', 'hash']
-    );
+    await pool.query('INSERT INTO users (id, email, name, password_hash) VALUES ($1, $2, $3, $4)', [
+      testUserId,
+      'test@example.com',
+      'Test User',
+      'hash',
+    ]);
   });
 
   afterEach(async () => {
@@ -42,7 +44,7 @@ describe('AuditLogger', () => {
         changesAfter: { email: 'test@example.com', name: 'Test User' },
         metadataIp: '192.168.1.1',
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
 
       expect(logId).toBeTruthy();
@@ -59,7 +61,7 @@ describe('AuditLogger', () => {
         changesAfter: { amount: 1000000, interestRate: 5 },
         metadataIp: null,
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
 
       const logs = await auditLogger.query({ limit: 10 });
@@ -77,7 +79,7 @@ describe('AuditLogger', () => {
         changesAfter: null,
         metadataIp: '10.0.0.1',
         status: 'failure',
-        errorMessage: 'UNIQUE constraint failed: users.email'
+        errorMessage: 'UNIQUE constraint failed: users.email',
       });
 
       const logs = await auditLogger.query({ limit: 10 });
@@ -94,7 +96,7 @@ describe('AuditLogger', () => {
       // 다른 사용자를 데이터베이스에 추가한다
       await pool.query(
         'INSERT INTO users (id, email, name, password_hash) VALUES ($1, $2, $3, $4)',
-        [otherUserId, 'other@example.com', 'Other User', 'hash']
+        [otherUserId, 'other@example.com', 'Other User', 'hash'],
       );
 
       await auditLogger.log({
@@ -106,7 +108,7 @@ describe('AuditLogger', () => {
         changesAfter: { email: 'user1@example.com' },
         metadataIp: '192.168.1.1',
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
 
       await auditLogger.log({
@@ -118,7 +120,7 @@ describe('AuditLogger', () => {
         changesAfter: { status: 'repaid' },
         metadataIp: '192.168.1.2',
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
 
       await auditLogger.log({
@@ -130,7 +132,7 @@ describe('AuditLogger', () => {
         changesAfter: null,
         metadataIp: null,
         status: 'failure',
-        errorMessage: 'Permission denied'
+        errorMessage: 'Permission denied',
       });
     });
 
@@ -180,7 +182,7 @@ describe('AuditLogger', () => {
       const logs = await auditLogger.query({
         userId: testUserId,
         resourceType: 'loan',
-        action: AuditAction.UPDATE
+        action: AuditAction.UPDATE,
       });
 
       expect(logs.length).toBe(1);
@@ -202,7 +204,7 @@ describe('AuditLogger', () => {
           changesAfter: { amount: 1000000 * (i + 1) },
           metadataIp: null,
           status: 'success',
-          errorMessage: null
+          errorMessage: null,
         });
       }
     });
@@ -233,7 +235,7 @@ describe('AuditLogger', () => {
         changesAfter: { amount: 1000000, status: 'active' },
         metadataIp: null,
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
 
       await auditLogger.log({
@@ -245,7 +247,7 @@ describe('AuditLogger', () => {
         changesAfter: { status: 'repaid' },
         metadataIp: null,
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
 
       await auditLogger.log({
@@ -257,7 +259,7 @@ describe('AuditLogger', () => {
         changesAfter: null,
         metadataIp: null,
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
     });
 
@@ -283,7 +285,7 @@ describe('AuditLogger', () => {
         changesAfter: { email: 'user1@example.com' },
         metadataIp: null,
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
 
       await auditLogger.log({
@@ -295,7 +297,7 @@ describe('AuditLogger', () => {
         changesAfter: { amount: 1000000 },
         metadataIp: null,
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
 
       await auditLogger.log({
@@ -307,7 +309,7 @@ describe('AuditLogger', () => {
         changesAfter: { email: 'user1_new@example.com' },
         metadataIp: null,
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
     });
 
@@ -329,7 +331,7 @@ describe('AuditLogger', () => {
         changesAfter: { email: 'user1@example.com' },
         metadataIp: null,
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
 
       await auditLogger.log({
@@ -341,7 +343,7 @@ describe('AuditLogger', () => {
         changesAfter: { amount: 1000000 },
         metadataIp: null,
         status: 'failure',
-        errorMessage: 'Insufficient funds'
+        errorMessage: 'Insufficient funds',
       });
     });
 
@@ -367,7 +369,7 @@ describe('AuditLogger', () => {
         changesAfter: { email: 'new@example.com', phone: '010-2222-2222' },
         metadataIp: null,
         status: 'success',
-        errorMessage: null
+        errorMessage: null,
       });
 
       const logs = await auditLogger.query({ limit: 1 });
