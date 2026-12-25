@@ -1,0 +1,183 @@
+"""1단계 PC 미션이 막히는 원인을 몇 줄로 보여 주는 읽기 전용 진단.
+
+PC 화면의 출력이 클라우드로 전달되기 어려워, 캡처 한 장에 담기는 분량으로 (1) 패키지,
+(2) git 브랜치와 푸시 권한, (3) 데이터 루트, (4) 실거래로 보이는 테이블, (5) 저널 상태를 점검한다.
+데이터 값은 출력하지 않고 테이블·컬럼 이름과 행 수만 쓴다. 평가는 실행하지 않는다.
+
+종료 코드: 0 시작 가능, 75 막는 문제 있음.
+"""
+
+import argparse
+import csv
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterator, Optional, Sequence
+
+from data_locator import resolve_data_root
+from exceptions import DataRootNotFoundError, DataValidationError
+from table_sources import detect_format, list_tables
+
+EXIT_OK, EXIT_BLOCKED = 0, 75
+PACKAGES = ("pandas", "numpy", "sklearn", "lightgbm", "xgboost", "duckdb")
+DATA_SUFFIXES = (".duckdb", ".db", ".sqlite", ".sqlite3", ".csv")
+MAX_FILES, MAX_CANDIDATES = 200, 8
+ROLES = {
+    "가격": re.compile(r"price|amount|amt|거래금액|매매가|낙찰가|낙찰금액|감정가", re.I),
+    "거래일": re.compile(r"date|ymd|계약일|거래일|deal_?(year|month|day)", re.I),
+    "단지키": re.compile(r"complex|apt|단지|pnu|parcel|jibun|지번|building|address", re.I),
+}
+AUCTION = re.compile(r"auction|bid|npl|apprais|낙찰|경매|감정", re.I)
+
+
+@dataclass(frozen=True)
+class Candidate:
+    file: str
+    table: str
+    rows: Optional[int]
+    matched: dict[str, str]
+
+    @property
+    def complete(self) -> bool:
+        return len(self.matched) == len(ROLES)
+
+    @property
+    def auction_like(self) -> bool:
+        # 파일 이름은 보지 않는다: npl_avm.db 안에도 실거래 테이블이 있을 수 있다.
+        return bool(AUCTION.search(f"{self.table} {' '.join(self.matched.values())}"))
+
+
+def match_roles(columns: Sequence[str]) -> dict[str, str]:
+    found = {}
+    for role, pattern in ROLES.items():
+        hit = next((name for name in columns if pattern.search(name)), None)
+        if hit:
+            found[role] = hit
+    return found
+
+
+def redact_url(url: str) -> str:
+    return re.sub(r"//[^/@\s]+@", "//***@", url)
+
+
+def _git(*args: str, cwd: Path) -> tuple[int, str]:
+    try:
+        done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=60,
+                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return 1, type(error).__name__
+    lines = (done.stdout + done.stderr).strip().splitlines()
+    return done.returncode, lines[-1] if lines else ""
+
+
+def check_git(repo: Path) -> tuple[list[str], list[str]]:
+    branch = _git("rev-parse", "--abbrev-ref", "HEAD", cwd=repo)[1]
+    url = redact_url(_git("remote", "get-url", "origin", cwd=repo)[1])
+    code, last = _git("push", "--dry-run", "origin", "HEAD:refs/heads/claude/stage1-doctor-dryrun", cwd=repo)
+    lines = [f"git: 브랜치 {branch} | {url}", f"푸시 시험(실제 전송 없음): {'가능' if code == 0 else redact_url(last)}"]
+    return lines, [] if code == 0 else ["git 푸시 불가"]
+
+
+def data_files(root: Path) -> Iterator[Path]:
+    count = 0
+    for folder, _, names in os.walk(root):
+        for name in sorted(names):
+            if name.lower().endswith(DATA_SUFFIXES):
+                yield Path(folder) / name
+                count += 1
+                if count >= MAX_FILES:
+                    return
+
+
+def _csv_header(path: Path) -> list[str]:
+    for encoding in ("utf-8-sig", "cp949"):
+        try:
+            with path.open(encoding=encoding, newline="") as handle:
+                return next(csv.reader(handle), [])
+        except UnicodeDecodeError:
+            continue
+    return []
+
+
+def _tables(path: Path) -> list[tuple[str, list[str], Optional[int]]]:
+    fmt = detect_format(path)
+    if fmt:
+        return [(info.name, info.columns, info.rows) for info in list_tables(path, fmt)]
+    if path.suffix.lower() == ".csv":
+        return [(path.stem, _csv_header(path), None)]
+    raise DataValidationError("알 수 없는 DB 형식")
+
+
+def scan(root: Path) -> tuple[list[Candidate], list[str], int]:
+    candidates, unreadable, total = [], [], 0
+    for path in data_files(root):
+        total += 1
+        name = path.relative_to(root).as_posix()
+        try:
+            tables = _tables(path)
+        except (DataValidationError, OSError) as error:
+            unreadable.append(f"{name}: {str(error)[:80]}")
+            continue
+        for table, columns, rows in tables:
+            matched = match_roles(columns)
+            if "가격" in matched:
+                candidates.append(Candidate(name, table, rows, matched))
+    candidates.sort(key=lambda c: (not c.complete, c.auction_like, -(c.rows or 0)))
+    return candidates, unreadable, total
+
+
+def check_data(explicit: Optional[str]) -> tuple[list[str], list[str]]:
+    try:
+        root = resolve_data_root(explicit).root
+    except DataRootNotFoundError as error:
+        return [f"데이터 루트: 없음 — {str(error)[:200]}"], ["§6-1 데이터 루트를 찾지 못함"]
+    candidates, unreadable, total = scan(root)
+    lines = [f"데이터 루트: {root} (데이터 파일 {total}개, 가격 컬럼 있는 테이블 {len(candidates)}개)"]
+    for c in candidates[:MAX_CANDIDATES]:
+        tag = ("완전" if c.complete else "부족") + (", 경매계열" if c.auction_like else "")
+        rows = "행 수 미상" if c.rows is None else f"{c.rows:,}행"
+        lines.append(f"  [{tag}] {c.file} :: {c.table} ({rows}) "
+                     + " ".join(f"{role}={column}" for role, column in c.matched.items()))
+    lines += [f"  읽기 실패 {item}" for item in unreadable[:3]]
+    usable = [c for c in candidates if c.complete and not c.auction_like]
+    return lines, [] if usable else ["§6-1 실거래로 보이는 테이블(가격·거래일·단지키, 경매 아님)이 없음"]
+
+
+def check_journal(home: Path) -> str:
+    study = home / "avm_work" / "stage1-study"
+    attempts = len(list(study.glob("attempt-*.claim.json"))) if study.is_dir() else 0
+    final = "청구됨" if (study / "final.claim.json").exists() else "없음"
+    ledger = "있음" if (home / "avm_custody" / "stage1-ledger.jsonl").exists() else "없음"
+    return f"저널: 개발 시도 {attempts}/3, 최종 {final}, 장부 {ledger}"
+
+
+def diagnose(explicit: Optional[str], repo: Path, home: Path) -> tuple[list[str], list[str]]:
+    missing = [name for name in PACKAGES if importlib.util.find_spec(name) is None]
+    lines = [f"Python {sys.version.split()[0]} | 없는 패키지: {', '.join(missing) or '없음'}"]
+    blockers = [f"패키지 없음: {', '.join(missing)}"] if missing else []
+    for part_lines, part_blockers in (check_git(repo), check_data(explicit)):
+        lines += part_lines
+        blockers += part_blockers
+    lines.append(check_journal(home))
+    lines.append("진단: " + ("; ".join(blockers) if blockers else "시작 가능"))
+    return lines, blockers
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--data-root", help="loan4u_avm_data 폴더(없으면 드라이브를 찾는다)")
+    args = parser.parse_args(argv)
+    repo = Path(__file__).resolve().parents[2]
+    lines, blockers = diagnose(args.data_root, repo, Path.home())
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+    print("\n".join(lines))
+    return EXIT_BLOCKED if blockers else EXIT_OK
+
+
+if __name__ == "__main__":
+    sys.exit(main())

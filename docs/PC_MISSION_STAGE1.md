@@ -46,6 +46,13 @@ pip install pandas numpy scikit-learn lightgbm xgboost duckdb
 
 ## 4. 순서
 
+### S0. 사전 진단 (실패해도 계속 읽고, 결과는 보고서에 붙인다)
+```powershell
+python avm_project\scripts\stage1_doctor.py
+```
+패키지, git 푸시 권한, 데이터 루트, 실거래로 보이는 테이블, 저널 상태를 몇 줄로 보여 준다(데이터 값은 출력하지 않는다).
+**막히면 이 화면 전체를 캡처해 클라우드 세션에 전달한다.** 테이블 판정은 이름 기반 추정이므로 S3 기준이 우선한다.
+
 ### S1. 데이터 루트 찾기
 `loan4u_avm_data` 폴더(비어 있지 않음)를 찾는다. 1순위 후보: `E:\DATA_ACTIVE\loan4u_avm_data`(Codex가
 2026-10-23 확인, 아래에 `npl_avm_integrated.db`, `auction_precedents_delta_onbid-*.sqlite`). 그 밖의 후보:
