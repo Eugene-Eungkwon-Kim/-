@@ -171,3 +171,20 @@ def test_missing_trade_table_without_a_key_names_what_to_add(root, tmp_path, no_
     blockers = doctor.diagnose(str(root), tmp_path, tmp_path)[1]
 
     assert len(blockers) == 1 and "§6-1" in blockers[0] and "DATAGOVKR_DECODING_KEY" in blockers[0]
+
+
+def test_collector_raw_pieces_are_not_listed(root):
+    """수집기의 월별 원본 조각은 trades.csv 로 합쳐지므로 후보도, 200개 한도 대상도 아니다."""
+    header = "price,trade_date,complex_id\n1,2025-01-01,a\n"
+    raw = root / "rtms_stage1" / "raw"
+    raw.mkdir(parents=True)
+    for month in range(1, 13):
+        (raw / f"11680_2025{month:02d}.csv").write_text(header, encoding="utf-8")
+    (root / "rtms_stage1" / "trades.csv").write_text(header, encoding="utf-8")
+    (root / "raw").mkdir()
+    (root / "raw" / "other.csv").write_text(header, encoding="utf-8")
+
+    listed = "\n".join(doctor.check_data(str(root))[0])
+
+    assert "데이터 파일 2개" in listed and "rtms_stage1/raw/" not in listed
+    assert "raw/other.csv" in listed

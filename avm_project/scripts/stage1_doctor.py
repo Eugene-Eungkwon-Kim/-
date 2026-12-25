@@ -27,6 +27,7 @@ EXIT_OK, EXIT_BLOCKED = 0, 75
 PACKAGES = ("pandas", "numpy", "sklearn", "lightgbm", "xgboost", "duckdb")
 DB_SUFFIXES = (".duckdb", ".db", ".sqlite", ".sqlite3")
 MAX_CSV_FILES, MAX_CANDIDATES = 200, 8
+COLLECTOR_RAW = ("rtms_stage1", "raw")
 ROLES = {
     "가격": re.compile(r"price|amount|amt|거래금액|매매가|낙찰가|낙찰금액|감정가", re.I),
     "거래일": re.compile(r"date|ymd|계약일|거래일|deal_?(year|month|day)", re.I),
@@ -88,6 +89,9 @@ def data_files(root: Path) -> tuple[list[Path], int]:
     """DB 는 전부, CSV 는 MAX_CSV_FILES 개까지. CSV 가 많아도 DB 가 밀려나지 않는다."""
     databases, tables = [], []
     for folder, _, names in os.walk(root):
+        # 수집기의 월별 조각은 trades.csv 로 합쳐진다. 목록과 CSV 한도를 채우지 않게 뺀다.
+        if Path(folder).relative_to(root).parts[:2] == COLLECTOR_RAW:
+            continue
         for name in sorted(names):
             suffix = Path(name).suffix.lower()
             if suffix in DB_SUFFIXES:
