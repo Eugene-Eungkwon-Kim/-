@@ -90,13 +90,21 @@ def model_registry() -> dict[str, Any]:
     return models
 
 
+def _date_edge(times: pd.Series, cut: int) -> int:
+    """같은 시점의 행이 두 구간에 나뉘지 않도록 cut 을 가까운 시점 변경 지점으로 옮긴다."""
+    first = int(times.searchsorted(times.iloc[cut], side="left"))
+    after = int(times.searchsorted(times.iloc[cut], side="right"))
+    return first if cut - first <= after - cut else after
+
+
 def _partition(frame: pd.DataFrame, time_col: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    train, val, test = temporal_split(frame, time_col)
-    if min(len(train), len(val), len(test)) < 2:
-        raise DataValidationError("Every split needs at least two rows")
-    if train[time_col].max() >= val[time_col].min() or val[time_col].max() >= test[time_col].min():
-        raise DataValidationError("Temporal split crosses equal timestamps; choose reviewed date boundaries")
-    return train, val, test
+    train, val, _ = temporal_split(frame, time_col)
+    ordered = frame.sort_values(time_col).reset_index(drop=True)
+    first, second = (_date_edge(ordered[time_col], cut) for cut in (len(train), len(train) + len(val)))
+    parts = ordered.iloc[:first], ordered.iloc[first:second], ordered.iloc[second:]
+    if min(len(part) for part in parts) < 2:
+        raise DataValidationError("Every split needs at least two rows; too many equal timestamps to separate")
+    return parts
 
 
 def _feature_frames(parts: Sequence[pd.DataFrame], features: Sequence[str]) -> list[pd.DataFrame]:
@@ -368,7 +376,7 @@ def _study_identity(spec: TableSpec, table: str, req: Request, digest: str) -> d
             "table": table, "columns": spec.columns, "dtypes": spec.dtypes, "encoding": spec.encoding,
             "target": req.target, "time_col": req.time_col, "key_cols": list(req.key_cols),
             "implementation": _implementation_identity(spec.source_format),
-            "split_policy": "chronological_raw_70_15_15_strict_dates_v1"}
+            "split_policy": "chronological_raw_70_15_15_date_edges_v2"}
 
 
 def _checked_ledger(ledger: Path | None, root: Path, study_dir: Path) -> Path | None:
