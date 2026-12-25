@@ -17,7 +17,8 @@ id = "bok-opinet-key"
 description = "한국은행·오피넷 API 키"
 regex = '''(?i)(?:bok|ecos|opinet)[a-z0-9_]*key["']?\s*[=:,]\s*["']?([a-z0-9]{10,40})\b'''
 secretGroup = 1
-entropy = 3.0
+# 20자 무작위 키는 3.0 에 못 미치는 일이 약 3% 있다(자체 시험이 간헐 실패했다).
+entropy = 2.0
 keywords = ["bok", "ecos", "opinet"]
 
 [[rules]]
