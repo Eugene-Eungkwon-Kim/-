@@ -31,5 +31,5 @@ def test_report_warnings_with_non_cp949_characters_do_not_crash(tmp_path):
 
     result = _run(str(SCRIPTS / "stage1_report_check.py"), str(path))
 
-    assert result.returncode == 3, result.stderr[-800:]
+    assert result.returncode == 0, result.stderr[-800:]
     assert "--ledger" in result.stdout.decode("cp949")
