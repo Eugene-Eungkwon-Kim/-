@@ -156,6 +156,24 @@ def test_equal_dates_cannot_cross_split_boundaries() -> None:
         evaluation.evaluate_frame(frame, "price", "time", ["key"], ["a", "b"])
 
 
+def test_many_trades_per_day_split_on_date_changes() -> None:
+    """실거래는 하루에 여러 건이다. 같은 날짜는 한 구간에만 들어가고 평가는 진행돼야 한다."""
+    # 37일 × 7건: 70%·85% 지점(181, 220행)이 날짜 중간에 걸린다.
+    days = pd.date_range("2024-01-01", periods=37)
+    frame = pd.DataFrame({"time": days.repeat(7)[::-1], "row": range(259)})
+
+    train, val, test = evaluation._partition(frame, "time")
+
+    assert train["time"].max() < val["time"].min() and val["time"].max() < test["time"].min()
+    assert [len(train), len(val), len(test)] == [182, 35, 42]
+
+
+def test_split_without_ties_keeps_the_row_ratios() -> None:
+    frame = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=100)})
+
+    assert [len(part) for part in evaluation._partition(frame, "time")] == [70, 15, 15]
+
+
 def test_explicit_identifiers_cannot_be_features() -> None:
     with pytest.raises(DataValidationError, match="exclude"):
         evaluation.evaluate_frame(_frame(), "price", "time", ["key"], ["key"])
