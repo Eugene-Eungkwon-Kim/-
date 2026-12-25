@@ -8,7 +8,7 @@ import {
   getTransactionMonthlyTrend,
   getTransactionSummary,
   recordTransaction,
-  rescanAnomalies
+  rescanAnomalies,
 } from '@api/transactionService';
 
 describe('transactionService (Day 6 - Task 4: 거래/감사 서비스 계층, δ=1410)', () => {
@@ -17,7 +17,12 @@ describe('transactionService (Day 6 - Task 4: 거래/감사 서비스 계층, δ
 
   beforeEach(async () => {
     pool = getTestPool();
-    const created = await registerUser(pool, { email: 'txn-svc@example.com', name: 'Txn Service User', password: 'test-password-123', financialSnapshot: { monthlyIncome: 5000000 } });
+    const created = await registerUser(pool, {
+      email: 'txn-svc@example.com',
+      name: 'Txn Service User',
+      password: 'test-password-123',
+      financialSnapshot: { monthlyIncome: 5000000 },
+    });
     userId = created.success ? created.data.id : '';
   });
 
@@ -27,7 +32,12 @@ describe('transactionService (Day 6 - Task 4: 거래/감사 서비스 계층, δ
 
   describe('[T-SVC-401~406] 거래/감사 서비스', () => {
     it('[T-SVC-401] 거래 기록', async () => {
-      const result = await recordTransaction(pool, { userId, transactionType: 'deposit', amount: 500000, occurredAt: '2026-01-01' });
+      const result = await recordTransaction(pool, {
+        userId,
+        transactionType: 'deposit',
+        amount: 500000,
+        occurredAt: '2026-01-01',
+      });
       expect(result.success).toBe(true);
       if (result.success) {
         expect(result.data.status).toBe('completed');
@@ -35,21 +45,44 @@ describe('transactionService (Day 6 - Task 4: 거래/감사 서비스 계층, δ
     });
 
     it('[T-SVC-402] 거래 이력 조회 & 필터', async () => {
-      await recordTransaction(pool, { userId, transactionType: 'deposit', amount: 100000, occurredAt: '2026-01-01' });
-      await recordTransaction(pool, { userId, transactionType: 'deposit', amount: 200000, occurredAt: '2026-03-01' });
+      await recordTransaction(pool, {
+        userId,
+        transactionType: 'deposit',
+        amount: 100000,
+        occurredAt: '2026-01-01',
+      });
+      await recordTransaction(pool, {
+        userId,
+        transactionType: 'deposit',
+        amount: 200000,
+        occurredAt: '2026-03-01',
+      });
 
       const all = await getTransactionHistory(pool, userId);
       expect(all.success).toBe(true);
       if (all.success) expect(all.data.length).toBe(2);
 
-      const filtered = await getTransactionHistory(pool, userId, { from: '2026-01-01', to: '2026-01-31' });
+      const filtered = await getTransactionHistory(pool, userId, {
+        from: '2026-01-01',
+        to: '2026-01-31',
+      });
       expect(filtered.success).toBe(true);
       if (filtered.success) expect(filtered.data.length).toBe(1);
     });
 
     it('[T-SVC-403] 거래 요약', async () => {
-      await recordTransaction(pool, { userId, transactionType: 'deposit', amount: 1000000, occurredAt: '2026-01-01' });
-      await recordTransaction(pool, { userId, transactionType: 'withdrawal', amount: 300000, occurredAt: '2026-01-05' });
+      await recordTransaction(pool, {
+        userId,
+        transactionType: 'deposit',
+        amount: 1000000,
+        occurredAt: '2026-01-01',
+      });
+      await recordTransaction(pool, {
+        userId,
+        transactionType: 'withdrawal',
+        amount: 300000,
+        occurredAt: '2026-01-05',
+      });
 
       const result = await getTransactionSummary(pool, userId);
       expect(result.success).toBe(true);
@@ -60,7 +93,12 @@ describe('transactionService (Day 6 - Task 4: 거래/감사 서비스 계층, δ
     });
 
     it('[T-SVC-404] 이상거래 자동 감지', async () => {
-      const result = await recordTransaction(pool, { userId, transactionType: 'withdrawal', amount: 3000000, occurredAt: '2026-01-01' });
+      const result = await recordTransaction(pool, {
+        userId,
+        transactionType: 'withdrawal',
+        amount: 3000000,
+        occurredAt: '2026-01-01',
+      });
       expect(result.success).toBe(true);
       if (result.success) {
         expect(result.data.status).toBe('flagged'); // 소득(500만)의 50% 초과
@@ -68,11 +106,21 @@ describe('transactionService (Day 6 - Task 4: 거래/감사 서비스 계층, δ
     });
 
     it('[T-SVC-405] 재스캔으로 드리프트 감지', async () => {
-      const normal = await recordTransaction(pool, { userId, transactionType: 'withdrawal', amount: 2000000, occurredAt: '2026-01-01' });
+      const normal = await recordTransaction(pool, {
+        userId,
+        transactionType: 'withdrawal',
+        amount: 2000000,
+        occurredAt: '2026-01-01',
+      });
       expect(normal.success).toBe(true);
       const txnId = normal.success ? normal.data.id : '';
 
-      const profile = await updateUserProfile(pool, userId, { financialSnapshot: { monthlyIncome: 1000000 } }, 1);
+      const profile = await updateUserProfile(
+        pool,
+        userId,
+        { financialSnapshot: { monthlyIncome: 1000000 } },
+        1,
+      );
       expect(profile.success).toBe(true);
 
       const rescanned = await rescanAnomalies(pool, userId);
@@ -83,9 +131,19 @@ describe('transactionService (Day 6 - Task 4: 거래/감사 서비스 계층, δ
     });
 
     it('[T-SVC-406] 감사로그 조회 & 월별 추이', async () => {
-      const tx = await recordTransaction(pool, { userId, transactionType: 'deposit', amount: 500000, occurredAt: '2026-01-01' });
+      const tx = await recordTransaction(pool, {
+        userId,
+        transactionType: 'deposit',
+        amount: 500000,
+        occurredAt: '2026-01-01',
+      });
       const txnId = tx.success ? tx.data.id : '';
-      await recordTransaction(pool, { userId, transactionType: 'deposit', amount: 300000, occurredAt: '2026-02-01' });
+      await recordTransaction(pool, {
+        userId,
+        transactionType: 'deposit',
+        amount: 300000,
+        occurredAt: '2026-02-01',
+      });
 
       const auditResult = await getTransactionAuditLog(pool, txnId);
       expect(auditResult.success).toBe(true);

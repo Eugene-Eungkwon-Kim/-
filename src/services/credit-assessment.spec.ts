@@ -7,15 +7,13 @@ import { describe, it, expect } from 'vitest';
 import { assessCredit } from './credit-assessment';
 
 describe('CreditAssessment.assessCredit()', () => {
-
   describe('[T-C001~C002] 기본 신용도 평가', () => {
-
     it('[T-C001] Grade A: 신용도 우수, 낮은 부채비율 승인', async () => {
       const result = await assessCredit({
         income: 50000000,
         debt: 50000000,
         creditScore: 820,
-        assets: 100000000
+        assets: 100000000,
       });
 
       expect(result.approved).toBe(true);
@@ -29,7 +27,7 @@ describe('CreditAssessment.assessCredit()', () => {
         income: 30000000,
         debt: 30000000,
         creditScore: 750,
-        assets: 200000000
+        assets: 200000000,
       });
 
       expect(result.maxLoanAmount).toBeGreaterThan(0);
@@ -38,13 +36,12 @@ describe('CreditAssessment.assessCredit()', () => {
   });
 
   describe('[T-C003~C004] 조건부 및 거절 판정', () => {
-
     it('[T-C003] Grade B: 조건부 승인 (부채비율 경계)', async () => {
       const result = await assessCredit({
         income: 30000000,
         debt: 150000000,
         creditScore: 750,
-        assets: 50000000
+        assets: 50000000,
       });
 
       expect(result.debtRatioPercent).toBeGreaterThan(40);
@@ -57,7 +54,7 @@ describe('CreditAssessment.assessCredit()', () => {
         income: 30000000,
         debt: 100000000,
         creditScore: 600,
-        assets: 50000000
+        assets: 50000000,
       });
 
       expect(result.approved).toBe(false);
@@ -67,27 +64,26 @@ describe('CreditAssessment.assessCredit()', () => {
   });
 
   describe('[T-C005~C006] 등급별 한도 및 에러 처리', () => {
-
     it('[T-C005] 등급별 대출 한도 차등 적용', async () => {
       const gradeA = await assessCredit({
         income: 50000000,
         debt: 0,
         creditScore: 850,
-        assets: 0
+        assets: 0,
       });
 
       const gradeB = await assessCredit({
         income: 50000000,
         debt: 0,
         creditScore: 750,
-        assets: 0
+        assets: 0,
       });
 
       const gradeC = await assessCredit({
         income: 50000000,
         debt: 0,
         creditScore: 670,
-        assets: 0
+        assets: 0,
       });
 
       expect(gradeA.maxLoanAmount).toBeGreaterThan(gradeB.maxLoanAmount);
@@ -100,10 +96,9 @@ describe('CreditAssessment.assessCredit()', () => {
           income: -10000000,
           debt: 0,
           creditScore: 750,
-          assets: 0
+          assets: 0,
         });
       }).rejects.toThrow('Income must be greater than 0');
     });
   });
-
 });

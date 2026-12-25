@@ -5,7 +5,7 @@ import {
   applyMigrationsAsync,
   getMigrationStatusAsync,
   loadMigrations,
-  rollbackLastMigrationAsync
+  rollbackLastMigrationAsync,
 } from '@db/migrationRunner';
 import { MIGRATIONS_DIR } from '@db/connection';
 
@@ -37,7 +37,7 @@ describe('Migration Runner (Day 5 - 기초: 스키마 버전 관리)', () => {
     expect(applied).toEqual(expectedVersions);
 
     const tables = await client.query(
-      "SELECT tablename AS name FROM pg_tables WHERE schemaname = 'mig_test' ORDER BY tablename"
+      "SELECT tablename AS name FROM pg_tables WHERE schemaname = 'mig_test' ORDER BY tablename",
     );
     const tableNames = tables.rows.map((t) => t.name);
     expect(tableNames).toContain('users');
@@ -59,18 +59,22 @@ describe('Migration Runner (Day 5 - 기초: 스키마 버전 관리)', () => {
         'u1',
         'a@example.com',
         'A',
-        1500
-      ])
+        1500,
+      ]),
     ).rejects.toThrow(/violates check constraint/);
 
     // 정상 삽입 후 이메일 중복 → UNIQUE 제약 위반
     await client.query('INSERT INTO users (id, email, name) VALUES ($1, $2, $3)', [
       'u2',
       'dup@example.com',
-      'B'
+      'B',
     ]);
     await expect(
-      client.query('INSERT INTO users (id, email, name) VALUES ($1, $2, $3)', ['u3', 'dup@example.com', 'C'])
+      client.query('INSERT INTO users (id, email, name) VALUES ($1, $2, $3)', [
+        'u3',
+        'dup@example.com',
+        'C',
+      ]),
     ).rejects.toThrow(/duplicate key value violates unique constraint/);
   });
 

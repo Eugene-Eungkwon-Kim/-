@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { NotificationNotFoundError } from './errors';
 import {
-  CreateNotificationInput,
-  ListNotificationsOptions,
-  NotificationRecord,
-  NotificationSeverity,
-  PruneNotificationsResult,
-  buildDedupeKey
+  type CreateNotificationInput,
+  type ListNotificationsOptions,
+  type NotificationRecord,
+  type NotificationSeverity,
+  type PruneNotificationsResult,
+  buildDedupeKey,
 } from '../types/notification';
 
 interface NotificationRow {
@@ -34,7 +34,7 @@ function mapRow(row: NotificationRow): NotificationRecord {
     threshold: Number(row.threshold),
     snapshotDate: row.snapshot_date,
     readAt: row.read_at,
-    createdAt: row.created_at
+    createdAt: row.created_at,
   };
 }
 
@@ -58,7 +58,16 @@ export class NotificationRepository {
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, to_char(clock_timestamp() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS.US'))
        ON CONFLICT (dedupe_key) DO NOTHING
        RETURNING *`,
-      [id, input.userId, input.metric, input.severity, input.value, input.threshold, input.snapshotDate, buildDedupeKey(input)]
+      [
+        id,
+        input.userId,
+        input.metric,
+        input.severity,
+        input.value,
+        input.threshold,
+        input.snapshotDate,
+        buildDedupeKey(input),
+      ],
     );
 
     const row = result.rows[0] as NotificationRow | undefined;
@@ -77,7 +86,7 @@ export class NotificationRepository {
       `SELECT metric, severity FROM notifications
        WHERE user_id = $1
        ORDER BY created_at DESC, id DESC`,
-      [userId]
+      [userId],
     );
 
     const latest = new Map<string, NotificationSeverity>();
@@ -87,7 +96,10 @@ export class NotificationRepository {
     return latest;
   }
 
-  async list(userId: string, options: ListNotificationsOptions = {}): Promise<NotificationRecord[]> {
+  async list(
+    userId: string,
+    options: ListNotificationsOptions = {},
+  ): Promise<NotificationRecord[]> {
     const conditions = ['user_id = $1'];
     const params: unknown[] = [userId];
 
@@ -106,7 +118,7 @@ export class NotificationRepository {
   async countUnread(userId: string): Promise<number> {
     const result = await this.pool.query(
       'SELECT COUNT(*) as count FROM notifications WHERE user_id = $1 AND read_at IS NULL',
-      [userId]
+      [userId],
     );
     return Number((result.rows[0] as { count: string }).count);
   }
@@ -121,13 +133,16 @@ export class NotificationRepository {
    *
    * BackupManager.pruneExpiredBackups와 같은 (retentionDays, now) 형태를 쓴다.
    */
-  async pruneOldNotifications(retentionDays: number, now: string): Promise<PruneNotificationsResult> {
+  async pruneOldNotifications(
+    retentionDays: number,
+    now: string,
+  ): Promise<PruneNotificationsResult> {
     const result = await this.pool.query(
       `DELETE FROM notifications
        WHERE read_at IS NOT NULL
          AND CAST(created_at AS TIMESTAMP) < (CAST($2 AS TIMESTAMP) - ($1 || ' days')::INTERVAL)
        RETURNING id`,
-      [retentionDays, now]
+      [retentionDays, now],
     );
 
     const ids = (result.rows as { id: string }[]).map((r) => r.id);
@@ -144,7 +159,7 @@ export class NotificationRepository {
        SET read_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')
        WHERE id = $1 AND user_id = $2
        RETURNING *`,
-      [notificationId, userId]
+      [notificationId, userId],
     );
 
     const row = result.rows[0] as NotificationRow | undefined;

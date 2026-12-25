@@ -16,7 +16,7 @@ export enum AuditAction {
   PAYMENT = 'PAYMENT',
   LOAN_APPROVAL = 'LOAN_APPROVAL',
   LOGIN = 'LOGIN',
-  LOGOUT = 'LOGOUT'
+  LOGOUT = 'LOGOUT',
 }
 
 export interface AuditLogEntry {
@@ -73,8 +73,8 @@ export class AuditLogger {
         entry.metadataIp || null,
         entry.status,
         entry.errorMessage || null,
-        createdAt
-      ]
+        createdAt,
+      ],
     );
 
     return id;
@@ -163,18 +163,21 @@ export class AuditLogger {
       metadataIp: row.metadata_ip,
       status: row.status as 'success' | 'failure',
       errorMessage: row.error_message,
-      createdAt: row.created_at
+      createdAt: row.created_at,
     }));
   }
 
   /**
    * 특정 사용자의 모든 감사 로그를 조회한다.
    */
-  async getByUser(userId: string, options?: { limit?: number; offset?: number }): Promise<AuditLogEntry[]> {
+  async getByUser(
+    userId: string,
+    options?: { limit?: number; offset?: number },
+  ): Promise<AuditLogEntry[]> {
     return this.query({
       userId,
       limit: options?.limit || 100,
-      offset: options?.offset || 0
+      offset: options?.offset || 0,
     });
   }
 
@@ -184,18 +187,21 @@ export class AuditLogger {
   async getResourceHistory(resourceId: string): Promise<AuditLogEntry[]> {
     return this.query({
       resourceId,
-      limit: 1000
+      limit: 1000,
     });
   }
 
   /**
    * 특정 액션의 모든 로그를 조회한다.
    */
-  async getByAction(action: AuditAction, options?: { limit?: number; offset?: number }): Promise<AuditLogEntry[]> {
+  async getByAction(
+    action: AuditAction,
+    options?: { limit?: number; offset?: number },
+  ): Promise<AuditLogEntry[]> {
     return this.query({
       action,
       limit: options?.limit || 100,
-      offset: options?.offset || 0
+      offset: options?.offset || 0,
     });
   }
 

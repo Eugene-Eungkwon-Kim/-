@@ -1,5 +1,5 @@
 import path from 'node:path';
-import Fastify, { FastifyReply, FastifyRequest, FastifyInstance } from 'fastify';
+import Fastify, { type FastifyReply, type FastifyRequest, type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
@@ -9,15 +9,26 @@ import swaggerUI from '@fastify/swagger-ui';
 import type { Pool } from 'pg';
 import { LoanRepository } from '../repositories/LoanRepository';
 import { getUserProfile, registerUser } from '../api/userService';
-import { applyForLoan, detectDelinquentLoans, getLoanPortfolio, getLoanPortfolioSummary, recordLoanPayment } from '../api/loanService';
-import { issueRefreshToken, revokeRefreshToken, verifyCredentials, verifyRefreshToken } from '../api/authService';
 import {
-  CreditSimulationRequest,
+  applyForLoan,
+  detectDelinquentLoans,
+  getLoanPortfolio,
+  getLoanPortfolioSummary,
+  recordLoanPayment,
+} from '../api/loanService';
+import {
+  issueRefreshToken,
+  revokeRefreshToken,
+  verifyCredentials,
+  verifyRefreshToken,
+} from '../api/authService';
+import {
+  type CreditSimulationRequest,
   compareSnapshotPerformance,
   getSnapshotTrend,
   runCreditSimulation,
   runFinancialAnalysis,
-  runRiskAssessment
+  runRiskAssessment,
 } from '../api/financialAnalyticsService';
 import {
   getTransactionAuditLog,
@@ -25,7 +36,7 @@ import {
   getTransactionMonthlyTrend,
   getTransactionSummary,
   recordTransaction,
-  rescanAnomalies
+  rescanAnomalies,
 } from '../api/transactionService';
 import { getDashboard } from '../api/dashboardService';
 import { createNotificationHub, type NotificationHub } from '../notifications/notificationHub';
@@ -39,12 +50,12 @@ import {
   pruneOldBackups,
   pruneOldNotifications,
   runIntegrityCheck,
-  verifyBackup
+  verifyBackup,
 } from '../api/adminService';
-import { ServiceResult } from '../api/errorMapping';
-import { TrendMetric } from '../types/financialSnapshot';
-import { RecordPaymentInput } from '../types/loanPortfolio';
-import { RecordTransactionInput, TransactionFilter } from '../types/transaction';
+import type { ServiceResult } from '../api/errorMapping';
+import type { TrendMetric } from '../types/financialSnapshot';
+import type { RecordPaymentInput } from '../types/loanPortfolio';
+import type { RecordTransactionInput, TransactionFilter } from '../types/transaction';
 import { resolveServerEnv } from './env';
 import { AuditLogger } from '../audit/auditLogger';
 import { openAPISchemas, routeSchemas } from './openapi-schemas';
@@ -76,7 +87,7 @@ const PUBLIC_ROUTES: Array<[string, string]> = [
   // SSE 스트림은 EventSource가 Authorization 헤더를 못 붙이므로 JWT 대신
   // 1회용 티켓으로 인증한다. 인증 훅이 쿼리스트링을 제거한 뒤 비교하므로
   // ?ticket=... 이 붙어도 이 항목과 정확히 매칭된다.
-  ['GET', '/api/notifications/stream']
+  ['GET', '/api/notifications/stream'],
 ];
 
 /**
@@ -99,7 +110,7 @@ const STATUS_BY_ERROR_CODE: Record<string, number> = {
   OVERPAYMENT: 400,
   INVALID_CREDENTIALS: 401,
   INVALID_REFRESH_TOKEN: 401,
-  INTERNAL_ERROR: 500
+  INTERNAL_ERROR: 500,
 };
 
 function respond<T>(reply: FastifyReply, result: ServiceResult<T>): void {
@@ -131,10 +142,16 @@ function isAdmin(request: FastifyRequest): boolean {
 }
 
 function forbidden(reply: FastifyReply): void {
-  reply.code(403).send({ success: false, error: { code: 'FORBIDDEN', message: 'You do not have access to this resource' } });
+  reply.code(403).send({
+    success: false,
+    error: { code: 'FORBIDDEN', message: 'You do not have access to this resource' },
+  });
 }
 
-export async function buildServer(pool: Pool, options: BuildServerOptions = {}): Promise<FastifyInstance> {
+export async function buildServer(
+  pool: Pool,
+  options: BuildServerOptions = {},
+): Promise<FastifyInstance> {
   // Day 9 - Task 1 (δ=1270): JWT_SECRET을 여기서 조용히 폴백시키지 않는다.
   // 실제 기동 경로(src/server/index.ts)는 resolveServerEnv()를 직접 호출해
   // production에서 시크릿 누락 시 서버가 뜨기도 전에 실패하도록 하고, 그 결과를
@@ -164,9 +181,9 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
             colorize: true,
             singleLine: false,
             translateTime: 'SYS:standard',
-            ignore: 'pid,hostname'
-          }
-        }
+            ignore: 'pid,hostname',
+          },
+        },
       };
 
   const app = Fastify({ logger: loggerConfig });
@@ -175,7 +192,10 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
   // 순수 JSON API라 적용 대상이 아니므로 끈다. crossOriginResourcePolicy는
   // helmet 기본값(same-origin)이 @fastify/cors의 origin:true 의도(교차 출처
   // 배포 허용)와 충돌할 수 있어 cross-origin으로 완화한다.
-  await app.register(helmet, { contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } });
+  await app.register(helmet, {
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  });
 
   // Day 11 - Task 5 (δ=780): OpenAPI 자동 문서생성 (swagger + swagger-ui)
   // Day 14 - Task H (δ=400): OpenAPI 스키마 확장
@@ -190,15 +210,15 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
         description: 'Multi-Agent AI Risk & Loan Service API',
         contact: {
           name: 'API Support',
-          email: 'support@maars.example.com'
+          email: 'support@maars.example.com',
         },
         license: {
-          name: 'MIT'
-        }
+          name: 'MIT',
+        },
       },
       servers: [
         { url: 'http://localhost:3001', description: 'Development' },
-        { url: 'https://api.maars.example.com', description: 'Production' }
+        { url: 'https://api.maars.example.com', description: 'Production' },
       ],
       components: {
         schemas: openAPISchemas,
@@ -207,51 +227,51 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
             type: 'http',
             scheme: 'bearer',
             bearerFormat: 'JWT',
-            description: 'JWT Access Token (유효 기간: 1시간)'
-          }
+            description: 'JWT Access Token (유효 기간: 1시간)',
+          },
         },
         responses: {
           ValidationError: {
             description: '입력 검증 오류',
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/ValidationError' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/ValidationError' },
+              },
+            },
           },
           DuplicateEmail: {
             description: '이메일 중복',
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/DuplicateEmail' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/DuplicateEmail' },
+              },
+            },
           },
           NotFound: {
             description: '리소스를 찾을 수 없음',
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/NotFound' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/NotFound' },
+              },
+            },
           },
           Unauthorized: {
             description: '인증 실패',
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/Unauthorized' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/Unauthorized' },
+              },
+            },
           },
           Forbidden: {
             description: '권한 없음',
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/Forbidden' }
-              }
-            }
-          }
-        }
+                schema: { $ref: '#/components/schemas/Forbidden' },
+              },
+            },
+          },
+        },
       },
       security: [{ Bearer: [] }],
       tags: [
@@ -262,16 +282,16 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
         { name: 'Analytics', description: '금융 분석 및 시뮬레이션' },
         { name: 'Notifications', description: '임계값 알림 조회 및 SSE 실시간 스트림' },
         { name: 'Admin', description: '관리자 전용 기능' },
-        { name: 'Audit', description: '감사 로그 조회' }
-      ]
-    }
+        { name: 'Audit', description: '감사 로그 조회' },
+      ],
+    },
   } as Parameters<typeof app.register>[1]);
   await app.register(swaggerUI, {
     routePrefix: '/api/docs',
     uiConfig: {
       docExpansion: 'full',
-      deepLinking: true
-    }
+      deepLinking: true,
+    },
   });
 
   await app.register(jwt, { secret: jwtSecret });
@@ -285,7 +305,9 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
   // JWT가 있어야 통과한다. 성공 시 request.user에 { userId }가 채워진다.
   app.addHook('onRequest', async (request, reply) => {
     const path = request.url.split('?')[0];
-    const isPublic = PUBLIC_ROUTES.some(([method, url]) => request.method === method && path === url);
+    const isPublic = PUBLIC_ROUTES.some(
+      ([method, url]) => request.method === method && path === url,
+    );
     if (isPublic) return;
 
     // Day 14 - Task I (δ=400): API 문서(Swagger UI)는 인증 없이 접근 가능
@@ -294,7 +316,10 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
     try {
       await request.jwtVerify();
     } catch {
-      reply.code(401).send({ success: false, error: { code: 'UNAUTHORIZED', message: 'Missing or invalid authorization token' } });
+      reply.code(401).send({
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'Missing or invalid authorization token' },
+      });
     }
   });
 
@@ -308,18 +333,18 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
             type: 'object',
             properties: {
               status: { type: 'string', enum: ['ok', 'error'] },
-              db: { type: 'string', enum: ['connected', 'disconnected'] }
-            }
+              db: { type: 'string', enum: ['connected', 'disconnected'] },
+            },
           },
           503: {
             type: 'object',
             properties: {
               status: { type: 'string', enum: ['ok', 'error'] },
-              db: { type: 'string', enum: ['connected', 'disconnected'] }
-            }
-          }
-        }
-      }
+              db: { type: 'string', enum: ['connected', 'disconnected'] },
+            },
+          },
+        },
+      },
     },
     async (_request, reply) => {
       try {
@@ -328,7 +353,7 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
       } catch (error) {
         reply.code(503).send({ status: 'error', db: 'disconnected' });
       }
-    }
+    },
   );
 
   app.post('/api/users', { schema: routeSchemas.postUsers }, async (request, reply) => {
@@ -343,9 +368,9 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
           type: 'object',
           properties: {
             email: { type: 'string', format: 'email' },
-            password: { type: 'string' }
+            password: { type: 'string' },
           },
-          required: ['email', 'password']
+          required: ['email', 'password'],
         },
         response: {
           200: {
@@ -367,16 +392,16 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
                         type: 'object',
                         properties: {
                           score: { type: ['number', 'null'] },
-                          grade: { type: ['string', 'null'] }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
+                          grade: { type: ['string', 'null'] },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
       },
       config: {
         rateLimit: {
@@ -385,10 +410,13 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
           errorResponseBuilder: (_request: FastifyRequest, context: { after: string }) => ({
             statusCode: 429,
             success: false,
-            error: { code: 'RATE_LIMITED', message: `Too many login attempts, retry in ${context.after}` }
-          })
-        }
-      }
+            error: {
+              code: 'RATE_LIMITED',
+              message: `Too many login attempts, retry in ${context.after}`,
+            },
+          }),
+        },
+      },
     },
     async (request, reply) => {
       const { email, password } = request.body as { email: string; password: string };
@@ -402,9 +430,15 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
         respond(reply, refreshResult);
         return;
       }
-      const token = await reply.jwtSign({ userId: result.data.id, role: result.data.metadata.role }, { expiresIn: '1h' });
-      reply.send({ success: true, data: { token, refreshToken: refreshResult.data.token, user: result.data } });
-    }
+      const token = await reply.jwtSign(
+        { userId: result.data.id, role: result.data.metadata.role },
+        { expiresIn: '1h' },
+      );
+      reply.send({
+        success: true,
+        data: { token, refreshToken: refreshResult.data.token, user: result.data },
+      });
+    },
   );
 
   app.post('/api/auth/refresh', async (request, reply) => {
@@ -477,7 +511,10 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
   app.post('/api/analytics/credit-simulation', async (request, reply) => {
     const body = request.body as { userId: string } & CreditSimulationRequest;
     if (!isOwner(request, body.userId)) return forbidden(reply);
-    const result = await runCreditSimulation(pool, body.userId, { scenario: body.scenario, duration: body.duration });
+    const result = await runCreditSimulation(pool, body.userId, {
+      scenario: body.scenario,
+      duration: body.duration,
+    });
     respond(reply, result);
   });
 
@@ -491,7 +528,12 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
   app.post('/api/analytics/financial-analysis', async (request, reply) => {
     const body = request.body as { userId: string; snapshotDate: string };
     if (!isOwner(request, body.userId)) return forbidden(reply);
-    const result = await runFinancialAnalysis(pool, body.userId, body.snapshotDate, notificationHub);
+    const result = await runFinancialAnalysis(
+      pool,
+      body.userId,
+      body.snapshotDate,
+      notificationHub,
+    );
     respond(reply, result);
   });
 
@@ -530,33 +572,53 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
 
   // Phase 15 - Section 3 (A-3): 이미 구현·테스트됐지만 라우트가 없어 외부에서
   // 호출할 수 없던 서비스 3종을 노출한다. 신규 비즈니스 로직은 없다.
-  app.get('/api/users/:userId/transactions/trend', { schema: routeSchemas.getTransactionTrend }, async (request, reply) => {
-    const { userId } = request.params as { userId: string };
-    if (!isOwner(request, userId)) return forbidden(reply);
-    respond(reply, await getTransactionMonthlyTrend(pool, userId));
-  });
+  app.get(
+    '/api/users/:userId/transactions/trend',
+    { schema: routeSchemas.getTransactionTrend },
+    async (request, reply) => {
+      const { userId } = request.params as { userId: string };
+      if (!isOwner(request, userId)) return forbidden(reply);
+      respond(reply, await getTransactionMonthlyTrend(pool, userId));
+    },
+  );
 
-  app.post('/api/users/:userId/snapshots/compare', { schema: routeSchemas.postSnapshotCompare }, async (request, reply) => {
-    const { userId } = request.params as { userId: string };
-    if (!isOwner(request, userId)) return forbidden(reply);
-    const { fromDate, toDate } = request.body as { fromDate: string; toDate: string };
-    respond(reply, await compareSnapshotPerformance(pool, userId, fromDate, toDate));
-  });
+  app.post(
+    '/api/users/:userId/snapshots/compare',
+    { schema: routeSchemas.postSnapshotCompare },
+    async (request, reply) => {
+      const { userId } = request.params as { userId: string };
+      if (!isOwner(request, userId)) return forbidden(reply);
+      const { fromDate, toDate } = request.body as { fromDate: string; toDate: string };
+      respond(reply, await compareSnapshotPerformance(pool, userId, fromDate, toDate));
+    },
+  );
 
   // 감사 로그는 transactionId가 선택 인자라 생략하면 전체 거래가 반환된다.
   // 소유권 개념이 성립하지 않으므로 기존 /api/admin/audit-logs 계열과 같이 isAdmin.
-  app.get('/api/admin/transactions/audit-log', { schema: routeSchemas.getTransactionAuditLog }, async (request, reply) => {
-    if (!isAdmin(request)) return forbidden(reply);
-    const { transactionId, from, to } = request.query as { transactionId?: string; from?: string; to?: string };
-    respond(reply, await getTransactionAuditLog(pool, transactionId, { from, to }));
-  });
+  app.get(
+    '/api/admin/transactions/audit-log',
+    { schema: routeSchemas.getTransactionAuditLog },
+    async (request, reply) => {
+      if (!isAdmin(request)) return forbidden(reply);
+      const { transactionId, from, to } = request.query as {
+        transactionId?: string;
+        from?: string;
+        to?: string;
+      };
+      respond(reply, await getTransactionAuditLog(pool, transactionId, { from, to }));
+    },
+  );
 
   // Phase 15 - Section 3 (A-4): 대시보드 초기 로드를 1회 요청으로 묶는다.
-  app.get('/api/users/:userId/dashboard', { schema: routeSchemas.getDashboard }, async (request, reply) => {
-    const { userId } = request.params as { userId: string };
-    if (!isOwner(request, userId)) return forbidden(reply);
-    respond(reply, await getDashboard(pool, userId));
-  });
+  app.get(
+    '/api/users/:userId/dashboard',
+    { schema: routeSchemas.getDashboard },
+    async (request, reply) => {
+      const { userId } = request.params as { userId: string };
+      if (!isOwner(request, userId)) return forbidden(reply);
+      respond(reply, await getDashboard(pool, userId));
+    },
+  );
 
   // Phase 15 - Section 2 (B-6): 알림 조회 + SSE 스트림
   registerNotificationRoutes(app, {
@@ -567,7 +629,7 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
     isOwner,
     forbidden,
     respond,
-    streamLifetimeMs: options.streamLifetimeMs
+    streamLifetimeMs: options.streamLifetimeMs,
   });
 
   // 허브가 Redis 연결을 들고 있으므로 서버 종료 시 반드시 닫는다 —
@@ -609,7 +671,10 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
     const input = request.body as RecordPaymentInput;
     const loan = await new LoanRepository(pool).getLoan(loanId);
     if (!loan) {
-      return reply.code(404).send({ success: false, error: { code: 'LOAN_NOT_FOUND', message: `Loan ${loanId} not found` } });
+      return reply.code(404).send({
+        success: false,
+        error: { code: 'LOAN_NOT_FOUND', message: `Loan ${loanId} not found` },
+      });
     }
     const authUser = request.user as { userId: string };
     if (loan.userId !== authUser.userId) {
@@ -654,10 +719,20 @@ export async function buildServer(pool: Pool, options: BuildServerOptions = {}):
   // 1. 모든 감사 로그 조회 (페이지네이션 지원)
   app.get('/api/admin/audit-logs', async (request, reply) => {
     if (!isAdmin(request)) return forbidden(reply);
-    const query = request.query as { limit?: string; offset?: string; action?: string; resourceType?: string };
+    const query = request.query as {
+      limit?: string;
+      offset?: string;
+      action?: string;
+      resourceType?: string;
+    };
     const limit = parseInt(query.limit ?? '100', 10);
     const offset = parseInt(query.offset ?? '0', 10);
-    const logs = await auditLogger.query({ limit, offset, action: query.action as any, resourceType: query.resourceType });
+    const logs = await auditLogger.query({
+      limit,
+      offset,
+      action: query.action as any,
+      resourceType: query.resourceType,
+    });
     const count = await auditLogger.count();
     reply.send({ success: true, data: { logs, total: count, limit, offset } });
   });

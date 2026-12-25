@@ -14,7 +14,13 @@ describe('RefreshTokenRepository (Day 9 - Task 3: 리프레시 토큰 & 세션 �
     pool = getTestPool();
     users = new UserRepository(pool);
     tokens = new RefreshTokenRepository(pool);
-    userId = (await users.register({ email: 'refresh-user@example.com', name: 'Refresh User', password: 'correct-horse' })).id;
+    userId = (
+      await users.register({
+        email: 'refresh-user@example.com',
+        name: 'Refresh User',
+        password: 'correct-horse',
+      })
+    ).id;
   });
 
   afterEach(async () => {
@@ -54,7 +60,7 @@ describe('RefreshTokenRepository (Day 9 - Task 3: 리프레시 토큰 & 세션 �
       const issued = await tokens.issue(userId);
       // 발급 로직을 우회해 만료 시각을 과거로 직접 조작 (실제 만료 시나리오 재현)
       await pool.query('UPDATE refresh_tokens SET expires_at = $1 WHERE token_hash IS NOT NULL', [
-        new Date(Date.now() - 1000).toISOString()
+        new Date(Date.now() - 1000).toISOString(),
       ]);
       expect(await tokens.verify(issued.token)).toBeNull();
     });

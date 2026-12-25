@@ -2,7 +2,8 @@
  * 브라우저에서 Fastify 서버(src/server)를 호출하는 최소 fetch 클라이언트.
  * 서버가 이미 ServiceResult<T> 형태로 응답하므로 여기서는 파싱만 한다.
  */
-export type ServiceResult<T> = { success: true; data: T } | { success: false; error: { code: string; message: string } };
+export type ServiceResult<T> =
+  { success: true; data: T } | { success: false; error: { code: string; message: string } };
 
 export interface UserProfile {
   id: string;
@@ -59,7 +60,7 @@ function clearAuthState(): void {
 
 function notifyForcedLogout(): void {
   clearAuthState();
-  forcedLogoutListeners.forEach((cb) => cb());
+  for (const cb of forcedLogoutListeners) cb();
 }
 
 function authHeaders(): Record<string, string> {
@@ -73,7 +74,7 @@ async function tryRefresh(): Promise<boolean> {
   const res = await fetch('/api/auth/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken: refreshTokenValue })
+    body: JSON.stringify({ refreshToken: refreshTokenValue }),
   });
   if (res.status !== 200) return false;
 
@@ -95,7 +96,10 @@ async function request<T>(url: string, init: RequestInit): Promise<ServiceResult
   if (res.status === 401 && authToken) {
     const refreshed = await tryRefresh();
     if (refreshed) {
-      const retryRes = await fetch(url, { ...init, headers: { ...init.headers, ...authHeaders() } });
+      const retryRes = await fetch(url, {
+        ...init,
+        headers: { ...init.headers, ...authHeaders() },
+      });
       return retryRes.json() as Promise<ServiceResult<T>>;
     }
     notifyForcedLogout();
@@ -108,7 +112,7 @@ async function postJson<T>(url: string, body: unknown): Promise<ServiceResult<T>
   return request<T>(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
   });
 }
 
@@ -131,12 +135,20 @@ export interface PortfolioSummary {
   totalCurrentBalance: number;
 }
 
-export function registerUser(input: { email: string; name: string; password: string; creditProfile?: { score: number } }) {
+export function registerUser(input: {
+  email: string;
+  name: string;
+  password: string;
+  creditProfile?: { score: number };
+}) {
   return postJson<UserProfile>('/api/users', input);
 }
 
 export function login(email: string, password: string) {
-  return postJson<{ token: string; refreshToken: string; user: UserProfile }>('/api/auth/login', { email, password });
+  return postJson<{ token: string; refreshToken: string; user: UserProfile }>('/api/auth/login', {
+    email,
+    password,
+  });
 }
 
 export async function logout(): Promise<void> {
@@ -144,7 +156,7 @@ export async function logout(): Promise<void> {
     await fetch('/api/auth/logout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken: refreshTokenValue })
+      body: JSON.stringify({ refreshToken: refreshTokenValue }),
     }).catch(() => undefined); // 서버 호출이 실패해도 클라이언트 로그아웃은 항상 진행한다
   }
   clearAuthState();
@@ -208,7 +220,10 @@ export interface NotificationRecord {
   createdAt: string;
 }
 
-export function getNotifications(userId: string, options: { unreadOnly?: boolean; limit?: number } = {}) {
+export function getNotifications(
+  userId: string,
+  options: { unreadOnly?: boolean; limit?: number } = {},
+) {
   const query = new URLSearchParams();
   if (options.unreadOnly) query.set('unreadOnly', 'true');
   if (options.limit !== undefined) query.set('limit', String(options.limit));
@@ -222,7 +237,10 @@ export function getUnreadCount(userId: string) {
 }
 
 export function markNotificationRead(userId: string, notificationId: string) {
-  return postJson<NotificationRecord>(`/api/users/${userId}/notifications/${notificationId}/read`, {});
+  return postJson<NotificationRecord>(
+    `/api/users/${userId}/notifications/${notificationId}/read`,
+    {},
+  );
 }
 
 /**

@@ -6,7 +6,14 @@ import type { Pool } from 'pg';
 import { getTestPool, cleanupTestDatabase } from '@db/__tests__/testDatabase';
 import { registerUser } from '@api/userService';
 import { applyForLoan } from '@api/loanService';
-import { checkBackupDue, createBackup, listBackups, pruneOldBackups, runIntegrityCheck, verifyBackup } from '@api/adminService';
+import {
+  checkBackupDue,
+  createBackup,
+  listBackups,
+  pruneOldBackups,
+  runIntegrityCheck,
+  verifyBackup,
+} from '@api/adminService';
 
 describe('adminService (Day 6 - Task 6: 관리자 서비스, δ=1140)', () => {
   let pool: Pool;
@@ -24,9 +31,20 @@ describe('adminService (Day 6 - Task 6: 관리자 서비스, δ=1140)', () => {
 
   describe('[T-SVC-601~606] 관리자 서비스', () => {
     it('[T-SVC-601] 무결성 체크 정상 실행', async () => {
-      const created = await registerUser(pool, { email: 'admin-ok@example.com', name: 'Admin OK User', password: 'test-password-123' });
+      const created = await registerUser(pool, {
+        email: 'admin-ok@example.com',
+        name: 'Admin OK User',
+        password: 'test-password-123',
+      });
       const userId = created.success ? created.data.id : '';
-      await applyForLoan(pool, { userId, productId: 'p1', originalAmount: 100000000, interestRate: 3.2, termMonths: 120, startDate: '2026-01-01' });
+      await applyForLoan(pool, {
+        userId,
+        productId: 'p1',
+        originalAmount: 100000000,
+        interestRate: 3.2,
+        termMonths: 120,
+        startDate: '2026-01-01',
+      });
 
       const result = await runIntegrityCheck(pool, '2026-07-01');
       expect(result.success).toBe(true);
@@ -37,8 +55,9 @@ describe('adminService (Day 6 - Task 6: 관리자 서비스, δ=1140)', () => {
 
     it('[T-SVC-602] 무결성 위반 감지', async () => {
       // 검증을 우회한 레거시 데이터 시뮬레이션 (2020년생 → 명백히 나이 범위 초과)
-      await pool.query('INSERT INTO users (id, email, name, date_of_birth) VALUES ($1, $2, $3, $4)',
-        ['legacy-admin-user', 'legacy-admin@example.com', 'Legacy', '2020-01-01']
+      await pool.query(
+        'INSERT INTO users (id, email, name, date_of_birth) VALUES ($1, $2, $3, $4)',
+        ['legacy-admin-user', 'legacy-admin@example.com', 'Legacy', '2020-01-01'],
       );
 
       const result = await runIntegrityCheck(pool, '2026-07-01');
@@ -50,7 +69,11 @@ describe('adminService (Day 6 - Task 6: 관리자 서비스, δ=1140)', () => {
     });
 
     it('[T-SVC-603] 백업 생성', async () => {
-      await registerUser(pool, { email: 'backup-svc@example.com', name: 'Backup Svc User', password: 'test-password-123' });
+      await registerUser(pool, {
+        email: 'backup-svc@example.com',
+        name: 'Backup Svc User',
+        password: 'test-password-123',
+      });
 
       const result = await createBackup(pool, backupDir);
       expect(result.success).toBe(true);
@@ -98,11 +121,17 @@ describe('adminService (Day 6 - Task 6: 관리자 서비스, δ=1140)', () => {
     });
 
     it('[T-SVC-824] 보존기간 초과 백업을 서비스 계층에서 정리할 수 있다', async () => {
-      await registerUser(pool, { email: 'prune-svc@example.com', name: 'Prune Svc User', password: 'test-password-123' });
+      await registerUser(pool, {
+        email: 'prune-svc@example.com',
+        name: 'Prune Svc User',
+        password: 'test-password-123',
+      });
       const created = await createBackup(pool, backupDir);
       const createdAt = created.success ? created.data.createdAt : '';
 
-      const farFuture = new Date(new Date(createdAt.replace(' ', 'T') + 'Z').getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      const farFuture = new Date(
+        new Date(createdAt.replace(' ', 'T') + 'Z').getTime() + 30 * 24 * 60 * 60 * 1000,
+      ).toISOString();
       const result = await pruneOldBackups(pool, backupDir, 7, farFuture);
       expect(result.success).toBe(true);
       if (result.success) expect(result.data.prunedCount).toBe(1);

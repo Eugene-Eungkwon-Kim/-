@@ -8,7 +8,6 @@ import { injectAxe, checkA11y } from 'axe-playwright';
 // - D23: 의미론적 HTML (header, nav, button 등)
 
 test.describe('접근성 스모크 (D21, D22, D23)', () => {
-
   test.beforeEach(async ({ page }) => {
     // 모든 페이지 로드 전 axe-core 주입
     await page.goto('/');
@@ -45,7 +44,7 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
       // 텍스트가 없으면 aria-label 또는 aria-labelledby 필수
       if (!text || text.trim() === '') {
         expect(ariaLabel || ariaLabelledby).toBeTruthy(
-          `Button without text must have aria-label or aria-labelledby: ${await button.innerHTML()}`
+          `Button without text must have aria-label or aria-labelledby: ${await button.innerHTML()}`,
         );
       }
     }
@@ -72,7 +71,7 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
       // onclick이 있으면 <button>이어야 함
       for (let i = 0; i < Math.min(count, 5); i++) {
         const element = clickables.nth(i);
-        const tag = await element.evaluate(el => el.tagName);
+        const tag = await element.evaluate((el) => el.tagName);
 
         expect(['BUTTON', 'A']).toContain(tag);
       }
@@ -89,8 +88,8 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
       return await (window as any).axe.run({
         runOnly: {
           type: 'tag',
-          values: ['wcag2aa', 'wcag21aa']
-        }
+          values: ['wcag2aa', 'wcag21aa'],
+        },
       });
     });
 
@@ -103,11 +102,16 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
     const axeResults = results as AxeResults;
 
     // 심각한 위반 확인
-    const violations = axeResults.violations.filter(v => v.impact === 'critical' || v.impact === 'serious');
+    const violations = axeResults.violations.filter(
+      (v) => v.impact === 'critical' || v.impact === 'serious',
+    );
 
     expect(violations).toHaveLength(0);
     if (violations.length > 0) {
-      console.error('접근성 위반:', violations.map(v => ({ id: v.id, impact: v.impact })));
+      console.error(
+        '접근성 위반:',
+        violations.map((v) => ({ id: v.id, impact: v.impact })),
+      );
     }
   });
 
@@ -172,7 +176,7 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
 
       // 그 외에는 alt 또는 aria-label 필수
       expect(alt !== null || ariaLabel !== null).toBeTruthy(
-        `Image must have alt text or aria-label: ${await img.getAttribute('src')}`
+        `Image must have alt text or aria-label: ${await img.getAttribute('src')}`,
       );
     }
   });
@@ -192,7 +196,7 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
         return {
           color: style.color,
           backgroundColor: style.backgroundColor,
-          fontSize: style.fontSize
+          fontSize: style.fontSize,
         };
       });
 
@@ -215,16 +219,16 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
       // label 태그로 연결되는지 또는 aria-label 필수
       if (id) {
         const label = page.locator(`label[for="${id}"]`);
-        const hasLabel = await label.count() > 0;
+        const hasLabel = (await label.count()) > 0;
 
         if (!hasLabel) {
           expect(ariaLabel || ariaLabelledby).toBeTruthy(
-            `Form field #${id} must have label or aria-label`
+            `Form field #${id} must have label or aria-label`,
           );
         }
       } else {
         expect(ariaLabel || ariaLabelledby).toBeTruthy(
-          `Form field without id must have aria-label or aria-labelledby`
+          `Form field without id must have aria-label or aria-labelledby`,
         );
       }
     }
@@ -238,14 +242,13 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
 
 // 추가: 데스크톱 + 모바일 테스트
 test.describe('Cross-device 접근성', () => {
-
   const devices = [
     { name: 'Desktop', width: 1920, height: 1080 },
     { name: 'Tablet', width: 768, height: 1024 },
-    { name: 'Mobile', width: 375, height: 667 }
+    { name: 'Mobile', width: 375, height: 667 },
   ];
 
-  devices.forEach(device => {
+  devices.forEach((device) => {
     test(`${device.name} 접근성 검증`, async ({ page }) => {
       await page.setViewportSize({ width: device.width, height: device.height });
       await page.goto('/');
@@ -259,7 +262,7 @@ test.describe('Cross-device 접근성', () => {
         violations: Array<{ impact: string }>;
       }
       const axeResults = results as AxeResults;
-      const violations = axeResults.violations.filter(v => v.impact === 'critical');
+      const violations = axeResults.violations.filter((v) => v.impact === 'critical');
 
       expect(violations).toHaveLength(0);
     });

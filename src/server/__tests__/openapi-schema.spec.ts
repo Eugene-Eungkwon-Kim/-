@@ -52,7 +52,10 @@ describe('OpenAPI Schema (Day 14 - Task H)', () => {
     const schema = JSON.parse(res.payload);
     const requiredSchemas = ['User', 'Loan', 'Transaction', 'AuditLog', 'CreditProfile'];
     for (const schemaName of requiredSchemas) {
-      expect(schema.components.schemas[schemaName], `${schemaName} 스키마가 정의되어야 함`).toBeDefined();
+      expect(
+        schema.components.schemas[schemaName],
+        `${schemaName} 스키마가 정의되어야 함`,
+      ).toBeDefined();
     }
   });
 
@@ -67,7 +70,13 @@ describe('OpenAPI Schema (Day 14 - Task H)', () => {
   it('에러 응답 타입이 정의되어 있다', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/docs/json' });
     const schema = JSON.parse(res.payload);
-    const errorTypes = ['ValidationError', 'NotFound', 'Unauthorized', 'Forbidden', 'DuplicateEmail'];
+    const errorTypes = [
+      'ValidationError',
+      'NotFound',
+      'Unauthorized',
+      'Forbidden',
+      'DuplicateEmail',
+    ];
     for (const errorType of errorTypes) {
       expect(schema.components.schemas[errorType], `${errorType}가 정의되어야 함`).toBeDefined();
     }
@@ -122,7 +131,10 @@ describe('OpenAPI Schema (Day 14 - Task H)', () => {
       for (const method of ['get', 'post', 'patch', 'put', 'delete', 'head', 'options']) {
         if (pathObj[method] && method !== 'parameters') {
           const spec = pathObj[method];
-          expect(spec.responses, `${method.toUpperCase()} ${path}는 responses를 정의해야 함`).toBeDefined();
+          expect(
+            spec.responses,
+            `${method.toUpperCase()} ${path}는 responses를 정의해야 함`,
+          ).toBeDefined();
           expect(Object.keys(spec.responses).length).toBeGreaterThan(0);
         }
       }

@@ -2,7 +2,12 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { Pool } from 'pg';
 import { initializeTestDatabase, cleanupTestDatabase } from '@db/__tests__/testDatabase';
 import { registerUser } from '@api/userService';
-import { getSnapshotTrend, runCreditSimulation, runFinancialAnalysis, runRiskAssessment } from '@api/financialAnalyticsService';
+import {
+  getSnapshotTrend,
+  runCreditSimulation,
+  runFinancialAnalysis,
+  runRiskAssessment,
+} from '@api/financialAnalyticsService';
 import { FinancialSnapshotRepository } from '@repositories/FinancialSnapshotRepository';
 
 describe('financialAnalyticsService (Day 6 - Task 5: 금융분석 서비스 계층, δ=1350)', () => {
@@ -18,7 +23,12 @@ describe('financialAnalyticsService (Day 6 - Task 5: 금융분석 서비스 계�
       password: 'test-password-123',
       contact: { address: {} },
       creditProfile: { score: 680 },
-      financialSnapshot: { monthlyIncome: 5000000, totalDebt: 50000000, totalAssets: 200000000, savingsRate: 12 }
+      financialSnapshot: {
+        monthlyIncome: 5000000,
+        totalDebt: 50000000,
+        totalAssets: 200000000,
+        savingsRate: 12,
+      },
     });
     userId = created.success ? created.data.id : '';
   });
@@ -55,7 +65,10 @@ describe('financialAnalyticsService (Day 6 - Task 5: 금융분석 서비스 계�
     it('[T-SVC-504] 리스크평가 결과가 스냅샷으로 자동 저장된다', async () => {
       await runRiskAssessment(pool, userId, '2026-01-01');
 
-      const snapshot = await new FinancialSnapshotRepository(pool).getSnapshotByDate(userId, '2026-01-01');
+      const snapshot = await new FinancialSnapshotRepository(pool).getSnapshotByDate(
+        userId,
+        '2026-01-01',
+      );
       expect(snapshot).not.toBeNull();
       expect(snapshot?.creditScore).toBe(680);
       expect(snapshot?.riskScore).toBeGreaterThan(0);
@@ -107,7 +120,10 @@ describe('financialAnalyticsService (Day 6 - Task 5: 금융분석 서비스 계�
     it('[T-SVC-803] 결과가 스냅샷으로 자동 저장된다', async () => {
       await runFinancialAnalysis(pool, userId, '2026-01-01');
 
-      const snapshot = await new FinancialSnapshotRepository(pool).getSnapshotByDate(userId, '2026-01-01');
+      const snapshot = await new FinancialSnapshotRepository(pool).getSnapshotByDate(
+        userId,
+        '2026-01-01',
+      );
       expect(snapshot).not.toBeNull();
       expect(snapshot?.financialHealthScore).toBeGreaterThanOrEqual(0);
     });
@@ -115,11 +131,15 @@ describe('financialAnalyticsService (Day 6 - Task 5: 금융분석 서비스 계�
     it('[T-SVC-804] 기존 리스크평가 스냅샷의 risk 필드를 재정분석이 덮어쓰지 않는다', async () => {
       const risk = await runRiskAssessment(pool, userId, '2026-01-01');
       expect(risk.success).toBe(true);
-      const riskScoreBefore = (await new FinancialSnapshotRepository(pool).getSnapshotByDate(userId, '2026-01-01'))?.riskScore;
+      const riskScoreBefore = (
+        await new FinancialSnapshotRepository(pool).getSnapshotByDate(userId, '2026-01-01')
+      )?.riskScore;
 
       // 같은 날짜에 재정분석을 실행해도(리스크 계산을 하지 않는 분석) 기존 riskScore가 유지되어야 한다
       await runFinancialAnalysis(pool, userId, '2026-01-01');
-      const riskScoreAfter = (await new FinancialSnapshotRepository(pool).getSnapshotByDate(userId, '2026-01-01'))?.riskScore;
+      const riskScoreAfter = (
+        await new FinancialSnapshotRepository(pool).getSnapshotByDate(userId, '2026-01-01')
+      )?.riskScore;
 
       expect(riskScoreAfter).toBe(riskScoreBefore);
     });

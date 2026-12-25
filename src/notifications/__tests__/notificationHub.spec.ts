@@ -3,7 +3,7 @@ import {
   MemoryNotificationHub,
   RedisNotificationHub,
   createNotificationHub,
-  type NotificationHub
+  type NotificationHub,
 } from '../notificationHub';
 import type { NotificationRecord } from '../../types/notification';
 
@@ -17,7 +17,7 @@ function makeNotification(userId: string, id = 'n1'): NotificationRecord {
     threshold: 600,
     snapshotDate: '2026-01-01',
     readAt: null,
-    createdAt: '2026-01-01 00:00:00'
+    createdAt: '2026-01-01 00:00:00',
   };
 }
 
@@ -208,7 +208,9 @@ describe('NotificationHub', () => {
 
     it('Redis 허브: 다른 인스턴스의 스트림도 끊긴다', async () => {
       const publisher = new RedisNotificationHub(process.env.REDIS_URL || 'redis://localhost:6379');
-      const subscriber = new RedisNotificationHub(process.env.REDIS_URL || 'redis://localhost:6379');
+      const subscriber = new RedisNotificationHub(
+        process.env.REDIS_URL || 'redis://localhost:6379',
+      );
       openHubs.push(publisher, subscriber);
       await subscriber.whenReady();
 
@@ -225,7 +227,9 @@ describe('NotificationHub', () => {
 
     it('Redis 허브: 취소가 알림 전달을 깨뜨리지 않는다 (봉투 형식)', async () => {
       const publisher = new RedisNotificationHub(process.env.REDIS_URL || 'redis://localhost:6379');
-      const subscriber = new RedisNotificationHub(process.env.REDIS_URL || 'redis://localhost:6379');
+      const subscriber = new RedisNotificationHub(
+        process.env.REDIS_URL || 'redis://localhost:6379',
+      );
       openHubs.push(publisher, subscriber);
       await subscriber.whenReady();
 

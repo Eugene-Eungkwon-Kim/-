@@ -4,7 +4,7 @@
  * 소득, 부채, 신용점수, 자산을 기반으로 신용도 판단
  */
 
-import { CreditAssessmentInput, CreditAssessment } from '../types/credit';
+import type { CreditAssessmentInput, CreditAssessment } from '../types/credit';
 
 export async function assessCredit(input: CreditAssessmentInput): Promise<CreditAssessment> {
   // 입력 검증
@@ -35,7 +35,7 @@ export async function assessCredit(input: CreditAssessmentInput): Promise<Credit
     // Grade A: 신용점수 우수
     maxLoanAmount = Math.min(
       monthlyIncome * 12 * 5, // 연소득의 5배
-      500000000 // 최대 5억
+      500000000, // 최대 5억
     );
     approved = debtRatio <= 40;
     recommendation = approved ? 'APPROVED' : 'CONDITIONAL';
@@ -43,7 +43,7 @@ export async function assessCredit(input: CreditAssessmentInput): Promise<Credit
     // Grade B: 신용점수 양호
     maxLoanAmount = Math.min(
       monthlyIncome * 12 * 3, // 연소득의 3배
-      300000000 // 최대 3억
+      300000000, // 최대 3억
     );
     approved = debtRatio <= 50;
     recommendation = approved ? 'APPROVED' : 'CONDITIONAL';
@@ -51,7 +51,7 @@ export async function assessCredit(input: CreditAssessmentInput): Promise<Credit
     // Grade C: 신용점수 보통
     maxLoanAmount = Math.min(
       monthlyIncome * 12 * 1.5, // 연소득의 1.5배
-      150000000 // 최대 1.5억
+      150000000, // 최대 1.5억
     );
     approved = debtRatio <= 60;
     recommendation = 'CONDITIONAL';
@@ -76,6 +76,6 @@ export async function assessCredit(input: CreditAssessmentInput): Promise<Credit
     score: input.creditScore,
     maxLoanAmount: Math.round(adjustedMaxLoan),
     debtRatioPercent: Math.round(debtRatio * 100) / 100,
-    recommendation
+    recommendation,
   };
 }

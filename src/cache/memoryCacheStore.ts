@@ -37,7 +37,7 @@ export class MemoryCacheStore implements CacheStore {
     return {
       hits: memStats.hits,
       misses: memStats.misses,
-      size: memStats.size
+      size: memStats.size,
     };
   }
 }

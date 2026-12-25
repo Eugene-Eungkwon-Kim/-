@@ -4,9 +4,11 @@
  * 월정액 이자 계산 (compound interest formula)
  */
 
-import { LoanCalculationInput, LoanCalculationResult } from '../types/loan';
+import type { LoanCalculationInput, LoanCalculationResult } from '../types/loan';
 
-export async function calculateLoanPayment(input: LoanCalculationInput): Promise<LoanCalculationResult> {
+export async function calculateLoanPayment(
+  input: LoanCalculationInput,
+): Promise<LoanCalculationResult> {
   // 입력 검증
   if (input.principal <= 0) {
     throw new Error('Principal must be greater than 0');
@@ -24,7 +26,7 @@ export async function calculateLoanPayment(input: LoanCalculationInput): Promise
     return {
       monthlyPayment,
       totalPayment: input.principal,
-      totalInterest: 0
+      totalInterest: 0,
     };
   }
 
@@ -33,8 +35,8 @@ export async function calculateLoanPayment(input: LoanCalculationInput): Promise
 
   // 월 상환액 계산 (원금균등상환)
   // 공식: P * [r(1+r)^n] / [(1+r)^n - 1]
-  const numerator = monthlyRate * Math.pow(1 + monthlyRate, input.term);
-  const denominator = Math.pow(1 + monthlyRate, input.term) - 1;
+  const numerator = monthlyRate * (1 + monthlyRate) ** input.term;
+  const denominator = (1 + monthlyRate) ** input.term - 1;
   const monthlyPayment = Math.round(input.principal * (numerator / denominator));
 
   const totalPayment = monthlyPayment * input.term;
@@ -43,6 +45,6 @@ export async function calculateLoanPayment(input: LoanCalculationInput): Promise
   return {
     monthlyPayment,
     totalPayment,
-    totalInterest
+    totalInterest,
   };
 }

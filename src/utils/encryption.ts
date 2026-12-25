@@ -10,7 +10,7 @@ import { randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:
 
 const ALGORITHM = 'aes-256-gcm';
 const KEY_LENGTH = 32; // 256 bits
-const IV_LENGTH = 16;  // 128 bits
+const IV_LENGTH = 16; // 128 bits
 
 /**
  * 환경변수에서 암호화 키를 로드한다.
@@ -108,7 +108,7 @@ export async function verifyEncryptionKeyAgainstDb(pool: {
   query: (text: string, values?: any[]) => Promise<{ rows: any[] }>;
 }): Promise<'ok' | 'no-data'> {
   const result = await pool.query(
-    'SELECT encrypted_email FROM users WHERE encrypted_email IS NOT NULL LIMIT 1'
+    'SELECT encrypted_email FROM users WHERE encrypted_email IS NOT NULL LIMIT 1',
   );
 
   if (!result.rows.length) return 'no-data';
@@ -121,7 +121,7 @@ export async function verifyEncryptionKeyAgainstDb(pool: {
   } catch {
     throw new Error(
       'ENCRYPTION_KEY does not match existing encrypted data in the database. ' +
-        'The key may have been rotated or mistyped — refusing to start with undecryptable data.'
+        'The key may have been rotated or mistyped — refusing to start with undecryptable data.',
     );
   }
 }

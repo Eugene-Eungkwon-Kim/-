@@ -29,7 +29,13 @@ function invokeHandler(method: string, urlPath: string, body: unknown): Promise<
 describe('MSW mock ↔ 실서비스 위임 (Day 7 - Task 1, δ=1445)', () => {
   describe('[T-MOCK-01~04] risk-assessment / credit-score 핸들러', () => {
     it('[T-MOCK-01] risk-assessment 핸들러가 실제 모듈과 동일한 결과를 반환한다', async () => {
-      const body = { userId: 'u1', creditScore: 720, income: 5000000, debt: 20000000, savingsRate: 15 };
+      const body = {
+        userId: 'u1',
+        creditScore: 720,
+        income: 5000000,
+        debt: 20000000,
+        savingsRate: 15,
+      };
       const viaHandler = await invokeHandler('POST', '/api/v1/analysis/risk-assessment', body);
       const viaModule = await assessRisk(body);
       expect(viaHandler).toEqual(viaModule);
@@ -37,7 +43,11 @@ describe('MSW mock ↔ 실서비스 위임 (Day 7 - Task 1, δ=1445)', () => {
 
     it('[T-MOCK-02] credit-score 시뮬레이션 핸들러가 실제 모듈과 동일한 결과를 반환한다', async () => {
       // ideal 시나리오는 Math.random을 전혀 쓰지 않아 완전히 결정적이므로 값 전체를 비교할 수 있다
-      const body = { userId: 'u1', currentScore: 750, scenarios: { scenario: 'ideal', duration: 12 } };
+      const body = {
+        userId: 'u1',
+        currentScore: 750,
+        scenarios: { scenario: 'ideal', duration: 12 },
+      };
       const viaHandler = await invokeHandler('POST', '/api/v1/simulation/credit-score', body);
       const viaModule = await simulateCreditScore(body);
       expect(viaHandler).toEqual(viaModule);
@@ -48,12 +58,12 @@ describe('MSW mock ↔ 실서비스 위임 (Day 7 - Task 1, δ=1445)', () => {
       const stable = (await invokeHandler('POST', '/api/v1/analysis/risk-assessment', {
         creditScore: 700,
         income: 5000000,
-        employmentStability: 'stable'
+        employmentStability: 'stable',
       })) as any;
       const unstable = (await invokeHandler('POST', '/api/v1/analysis/risk-assessment', {
         creditScore: 700,
         income: 5000000,
-        employmentStability: 'unstable'
+        employmentStability: 'unstable',
       })) as any;
       expect(unstable.riskScore).toBeGreaterThan(stable.riskScore);
     });
@@ -67,7 +77,13 @@ describe('MSW mock ↔ 실서비스 위임 (Day 7 - Task 1, δ=1445)', () => {
 
   describe('[T-MOCK-05~06] financial-analysis 핸들러 (Day 7 - Task 3, δ=1105)', () => {
     it('[T-MOCK-05] financial-analysis 핸들러가 실제 모듈과 동일한 결과를 반환한다', async () => {
-      const body = { userId: 'u1', monthlyIncome: 5000000, monthlyExpenses: 2000000, totalDebt: 50000000, totalAssets: 300000000 };
+      const body = {
+        userId: 'u1',
+        monthlyIncome: 5000000,
+        monthlyExpenses: 2000000,
+        totalDebt: 50000000,
+        totalAssets: 300000000,
+      };
       const viaHandler = await invokeHandler('POST', '/api/v1/planning/financial-analysis', body);
       const viaModule = await analyzeFinancials(body);
       expect(viaHandler).toEqual(viaModule);

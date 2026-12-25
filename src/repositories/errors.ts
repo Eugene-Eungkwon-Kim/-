@@ -15,7 +15,7 @@ export class UserNotFoundError extends Error {
 export class OptimisticLockError extends Error {
   constructor(userId: string, expectedVersion: number, actualVersion: number) {
     super(
-      `Version conflict for user ${userId}: expected ${expectedVersion}, but current version is ${actualVersion}`
+      `Version conflict for user ${userId}: expected ${expectedVersion}, but current version is ${actualVersion}`,
     );
     this.name = 'OptimisticLockError';
   }

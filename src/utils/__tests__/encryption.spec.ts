@@ -6,7 +6,7 @@ import {
   generateEncryptionKey,
   hashData,
   getEncryptionKey,
-  verifyEncryptionKeyAgainstDb
+  verifyEncryptionKeyAgainstDb,
 } from '../encryption';
 import { initializeTestDatabase, cleanupTestDatabase } from '../../db/__tests__/testDatabase';
 
@@ -180,7 +180,7 @@ describe('encryption.ts', () => {
     async function insertUserWithEncryptedEmail(pool: Pool): Promise<void> {
       await pool.query(
         'INSERT INTO users (id, email, name, encrypted_email, encryption_version) VALUES ($1, $2, $3, $4, $5)',
-        ['verify-user', 'verify@example.com', 'Verify User', encrypt('verify@example.com'), 1]
+        ['verify-user', 'verify@example.com', 'Verify User', encrypt('verify@example.com'), 1],
       );
     }
 
@@ -203,7 +203,7 @@ describe('encryption.ts', () => {
         'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff';
 
       await expect(verifyEncryptionKeyAgainstDb(pool)).rejects.toThrow(
-        /ENCRYPTION_KEY does not match existing encrypted data/
+        /ENCRYPTION_KEY does not match existing encrypted data/,
       );
     });
   });

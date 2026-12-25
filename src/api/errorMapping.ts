@@ -6,7 +6,7 @@ import {
   OptimisticLockError,
   SnapshotNotFoundError,
   UserNotFoundError,
-  ValidationError
+  ValidationError,
 } from '../repositories/errors';
 import { LoanNotFoundError, OverpaymentError } from '../repositories/LoanRepository';
 import { TransactionNotFoundError } from '../repositories/TransactionRepository';
@@ -19,7 +19,8 @@ import { BackupNotFoundError } from '../repositories/BackupManager';
  * "예외 → {code,message}" 매핑 패턴을 여기로 추출한다. 새 리포지토리 에러가
  * 추가되면 ERROR_CODE_MAP 한 곳만 수정하면 모든 서비스에 반영된다.
  */
-export type ServiceResult<T> = { success: true; data: T } | { success: false; error: { code: string; message: string } };
+export type ServiceResult<T> =
+  { success: true; data: T } | { success: false; error: { code: string; message: string } };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ErrorConstructor = new (...args: any[]) => Error;
@@ -36,7 +37,7 @@ const ERROR_CODE_MAP: [ErrorConstructor, string][] = [
   [InvalidCredentialsError, 'INVALID_CREDENTIALS'],
   [InvalidRefreshTokenError, 'INVALID_REFRESH_TOKEN'],
   [SnapshotNotFoundError, 'SNAPSHOT_NOT_FOUND'],
-  [NotificationNotFoundError, 'NOTIFICATION_NOT_FOUND']
+  [NotificationNotFoundError, 'NOTIFICATION_NOT_FOUND'],
 ];
 
 export function mapErrorToCode(error: unknown): { code: string; message: string } {

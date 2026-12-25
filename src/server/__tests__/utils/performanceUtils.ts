@@ -39,7 +39,8 @@ export function calculateMetrics(latencies: number[]): PerformanceMetrics {
   const avg = sorted.reduce((a, b) => a + b, 0) / len;
 
   const medianIdx = Math.floor(len / 2);
-  const median = len % 2 === 0 ? (sorted[medianIdx - 1] + sorted[medianIdx]) / 2 : sorted[medianIdx];
+  const median =
+    len % 2 === 0 ? (sorted[medianIdx - 1] + sorted[medianIdx]) / 2 : sorted[medianIdx];
 
   const p50Idx = Math.floor(len * 0.5);
   const p50 = sorted[p50Idx];
@@ -79,7 +80,7 @@ export interface ConcurrentLoadTestConfig {
 
 export async function simulateConcurrentLoad(
   requestFn: (config: any) => Promise<{ statusCode: number; latency?: number }>,
-  config: ConcurrentLoadTestConfig
+  config: ConcurrentLoadTestConfig,
 ): Promise<LoadTestResult> {
   const latencies: number[] = [];
   let successCount = 0;
@@ -124,7 +125,7 @@ export async function simulateConcurrentLoad(
             const latency = performance.now() - reqStart;
             latencies.push(latency);
           }
-        })()
+        })(),
       );
     }
 
@@ -150,13 +151,15 @@ export async function simulateConcurrentLoad(
 }
 
 export function formatMetricsTable(results: LoadTestResult[]): string {
-  const header = '| Endpoint | Scenario | p50 (ms) | p95 (ms) | p99 (ms) | Throughput (req/s) | Error Rate |';
-  const separator = '|----------|----------|----------|----------|----------|-------------------|-----------|';
+  const header =
+    '| Endpoint | Scenario | p50 (ms) | p95 (ms) | p99 (ms) | Throughput (req/s) | Error Rate |';
+  const separator =
+    '|----------|----------|----------|----------|----------|-------------------|-----------|';
 
   const rows = results
     .map(
       (r) =>
-        `| ${r.endpoint.padEnd(25)} | ${r.scenario.padEnd(35)} | ${r.latency.p50.toString().padEnd(6)} | ${r.latency.p95.toString().padEnd(6)} | ${r.latency.p99.toString().padEnd(6)} | ${r.throughput.toString().padEnd(17)} | ${r.errorRate.toFixed(2)}% |`
+        `| ${r.endpoint.padEnd(25)} | ${r.scenario.padEnd(35)} | ${r.latency.p50.toString().padEnd(6)} | ${r.latency.p95.toString().padEnd(6)} | ${r.latency.p99.toString().padEnd(6)} | ${r.throughput.toString().padEnd(17)} | ${r.errorRate.toFixed(2)}% |`,
     )
     .join('\n');
 

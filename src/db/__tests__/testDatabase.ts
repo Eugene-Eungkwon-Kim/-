@@ -1,4 +1,4 @@
-import { Pool, PoolClient } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 import { applyMigrationsAsync } from '../migrationRunner';
 import { MIGRATIONS_DIR } from '../connection';
 
@@ -108,7 +108,7 @@ export async function closeTestDatabase(): Promise<void> {
  * 각 테스트는 독립적인 트랜잭션에서 실행되고 자동 롤백
  */
 export async function withTestTransaction<T>(
-  callback: (client: PoolClient) => Promise<T>
+  callback: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
   if (!testPool) {
     throw new Error('Test database not initialized. Call initializeTestDatabase first.');

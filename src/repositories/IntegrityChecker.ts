@@ -39,14 +39,16 @@ export class IntegrityChecker {
 
     const findings: IntegrityFinding[] = orphans.map((o) => ({
       entityId: o.loan_id,
-      description: `Loan ${o.loan_id} references a non-existent user`
+      description: `Loan ${o.loan_id} references a non-existent user`,
     }));
 
     return this.logResult('orphaned_loan', findings);
   }
 
   async checkAgeConsistency(asOfDate: string): Promise<IntegrityCheckResult> {
-    const result = await this.pool.query('SELECT id, date_of_birth FROM users WHERE date_of_birth IS NOT NULL');
+    const result = await this.pool.query(
+      'SELECT id, date_of_birth FROM users WHERE date_of_birth IS NOT NULL',
+    );
     const users = result.rows as { id: string; date_of_birth: string }[];
 
     const findings: IntegrityFinding[] = [];
@@ -55,7 +57,7 @@ export class IntegrityChecker {
       if (age < MIN_AGE || age > MAX_AGE) {
         findings.push({
           entityId: user.id,
-          description: `User ${user.id} age ${age} is outside the allowed ${MIN_AGE}-${MAX_AGE} range`
+          description: `User ${user.id} age ${age} is outside the allowed ${MIN_AGE}-${MAX_AGE} range`,
         });
       }
     }
@@ -65,7 +67,7 @@ export class IntegrityChecker {
 
   async checkMonthlyPaymentConsistency(): Promise<IntegrityCheckResult> {
     const result = await this.pool.query(
-      "SELECT id, original_amount, interest_rate, term_months, monthly_payment FROM loans WHERE status != 'closed'"
+      "SELECT id, original_amount, interest_rate, term_months, monthly_payment FROM loans WHERE status != 'closed'",
     );
     const loans = result.rows as {
       id: string;
@@ -80,12 +82,12 @@ export class IntegrityChecker {
       const { monthlyPayment: expected } = await calculateLoanPayment({
         principal: loan.original_amount,
         rate: loan.interest_rate,
-        term: loan.term_months
+        term: loan.term_months,
       });
       if (expected !== loan.monthly_payment) {
         findings.push({
           entityId: loan.id,
-          description: `Loan ${loan.id} stored monthly_payment ${loan.monthly_payment} does not match recomputed value ${expected}`
+          description: `Loan ${loan.id} stored monthly_payment ${loan.monthly_payment} does not match recomputed value ${expected}`,
         });
       }
     }
@@ -97,45 +99,55 @@ export class IntegrityChecker {
     return [
       await this.checkOrphanedLoans(),
       await this.checkAgeConsistency(asOfDate),
-      await this.checkMonthlyPaymentConsistency()
+      await this.checkMonthlyPaymentConsistency(),
     ];
   }
 
   async repairMonthlyPaymentDrift(loanId: string): Promise<IntegrityCheckResult> {
     const loanResult = await this.pool.query(
       'SELECT id, original_amount, interest_rate, term_months FROM loans WHERE id = $1',
-      [loanId]
+      [loanId],
     );
-    const loan = loanResult.rows[0] as {
-      id: string;
-      original_amount: number;
-      interest_rate: number;
-      term_months: number;
-    } | undefined;
+    const loan = loanResult.rows[0] as
+      | {
+          id: string;
+          original_amount: number;
+          interest_rate: number;
+          term_months: number;
+        }
+      | undefined;
 
     if (!loan) throw new LoanNotFoundError(loanId);
 
     const { monthlyPayment: correctValue } = await calculateLoanPayment({
       principal: loan.original_amount,
       rate: loan.interest_rate,
-      term: loan.term_months
+      term: loan.term_months,
     });
 
     await this.pool.query(
       'UPDATE loans SET monthly_payment = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
-      [correctValue, loanId]
+      [correctValue, loanId],
     );
 
     return this.logResult(
       'monthly_payment_drift',
-      [{ entityId: loanId, description: `Repaired monthly_payment to recomputed value ${correctValue}` }],
-      'repaired'
+      [
+        {
+          entityId: loanId,
+          description: `Repaired monthly_payment to recomputed value ${correctValue}`,
+        },
+      ],
+      'repaired',
     );
   }
 
   async getIntegrityLog(checkType?: string): Promise<IntegrityLogEntry[]> {
     const result = checkType
-      ? await this.pool.query('SELECT * FROM data_integrity_log WHERE check_type = $1 ORDER BY checked_at ASC', [checkType])
+      ? await this.pool.query(
+          'SELECT * FROM data_integrity_log WHERE check_type = $1 ORDER BY checked_at ASC',
+          [checkType],
+        )
       : await this.pool.query('SELECT * FROM data_integrity_log ORDER BY checked_at ASC');
 
     return result.rows.map((row) => ({
@@ -143,19 +155,19 @@ export class IntegrityChecker {
       checkType: row.check_type,
       status: row.status as IntegrityStatus,
       findings: typeof row.findings === 'string' ? JSON.parse(row.findings) : row.findings,
-      checkedAt: row.checked_at
+      checkedAt: row.checked_at,
     }));
   }
 
   private async logResult(
     checkType: string,
     findings: IntegrityFinding[],
-    forcedStatus?: IntegrityStatus
+    forcedStatus?: IntegrityStatus,
   ): Promise<IntegrityCheckResult> {
     const status: IntegrityStatus = forcedStatus ?? (findings.length === 0 ? 'ok' : 'violation');
     await this.pool.query(
       'INSERT INTO data_integrity_log (id, check_type, status, findings) VALUES ($1, $2, $3, $4)',
-      [randomUUID(), checkType, status, JSON.stringify(findings)]
+      [randomUUID(), checkType, status, JSON.stringify(findings)],
     );
     return { checkType, status, findings };
   }

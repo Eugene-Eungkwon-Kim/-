@@ -104,7 +104,11 @@ export class RedisStreamRegistry implements StreamRegistry {
 
   async heartbeat(userId: string, streamId: string, now: number): Promise<void> {
     const key = keyFor(userId);
-    await this.client.multi().zadd(key, now, streamId).pexpire(key, STALE_AFTER_MS * 2).exec();
+    await this.client
+      .multi()
+      .zadd(key, now, streamId)
+      .pexpire(key, STALE_AFTER_MS * 2)
+      .exec();
   }
 
   async unregister(userId: string, streamId: string): Promise<void> {

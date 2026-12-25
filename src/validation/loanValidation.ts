@@ -2,7 +2,7 @@
  * 대출 입력 검증 (Day 5 - Task 5: 데이터 검증 & 무결성, δ=1605)
  */
 
-import { RegisterLoanInput } from '../types/loanPortfolio';
+import type { RegisterLoanInput } from '../types/loanPortfolio';
 import { ValidationError } from '../repositories/errors';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;

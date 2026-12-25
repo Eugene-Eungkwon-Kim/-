@@ -38,8 +38,7 @@ export interface NotificationHub {
  * 더 두면 구독 관리가 두 배가 되고 순서 보장도 잃는다.
  */
 type HubMessage =
-  | { type: 'notification'; notification: NotificationRecord }
-  | { type: 'revoke'; userId: string };
+  { type: 'notification'; notification: NotificationRecord } | { type: 'revoke'; userId: string };
 
 export const NOTIFICATION_CHANNEL = 'maars:notifications';
 

@@ -1,9 +1,9 @@
 import type { Pool } from 'pg';
 import { TransactionRepository } from '../repositories/TransactionRepository';
 import { FinancialSnapshotRepository } from '../repositories/FinancialSnapshotRepository';
-import { FinancialSnapshotRecord, ThresholdAlert } from '../types/financialSnapshot';
-import { MonthlyTrendPoint, TransactionSummary } from '../types/transaction';
-import { ServiceResult, toServiceResultAsync } from './errorMapping';
+import type { FinancialSnapshotRecord, ThresholdAlert } from '../types/financialSnapshot';
+import type { MonthlyTrendPoint, TransactionSummary } from '../types/transaction';
+import { type ServiceResult, toServiceResultAsync } from './errorMapping';
 
 /**
  * 대시보드 집계 (Phase 15 - Section 3, A-4).
@@ -25,7 +25,10 @@ export interface DashboardView {
  * 한 조각(예: 스냅샷 이력이 아직 없는 신규 사용자)이 실패했다고 화면 전체가
  * 비어서는 안 된다. 실패한 필드만 빈 값으로 낮추고 degraded에 이름을 남긴다.
  */
-export async function getDashboard(pool: Pool, userId: string): Promise<ServiceResult<DashboardView>> {
+export async function getDashboard(
+  pool: Pool,
+  userId: string,
+): Promise<ServiceResult<DashboardView>> {
   return toServiceResultAsync(async () => {
     const txnRepo = new TransactionRepository(pool);
     const snapshotRepo = new FinancialSnapshotRepository(pool);
@@ -34,7 +37,7 @@ export async function getDashboard(pool: Pool, userId: string): Promise<ServiceR
       txnRepo.getSummary(userId),
       txnRepo.getMonthlyTrend(userId),
       snapshotRepo.getHistory(userId),
-      snapshotRepo.checkThresholds(userId)
+      snapshotRepo.checkThresholds(userId),
     ]);
 
     const degraded: string[] = [];
@@ -53,7 +56,7 @@ export async function getDashboard(pool: Pool, userId: string): Promise<ServiceR
       monthlyTrend: take(monthlyTrend, 'monthlyTrend', [] as MonthlyTrendPoint[]),
       latestSnapshot: snapshots.length > 0 ? snapshots[snapshots.length - 1] : null,
       activeAlerts: take(activeAlerts, 'activeAlerts', [] as ThresholdAlert[]),
-      degraded
+      degraded,
     };
   });
 }

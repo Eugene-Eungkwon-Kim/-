@@ -1,9 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { Pool } from 'pg';
-import {
-  initializeTestDatabase,
-  cleanupTestDatabase
-} from '../../db/__tests__/testDatabase';
+import { initializeTestDatabase, cleanupTestDatabase } from '../../db/__tests__/testDatabase';
 import { UserRepository } from '../UserRepository';
 import { TransactionRepository } from '../TransactionRepository';
 import { createCacheStore, resetCacheStoreForTests } from '../../cache/cacheFactory';
@@ -21,8 +18,7 @@ describe('TransactionRepository 캐싱', () => {
   let userId: string;
 
   beforeEach(async () => {
-    process.env.ENCRYPTION_KEY =
-      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
     pool = await initializeTestDatabase();
     userRepo = new UserRepository(pool);
     txnRepo = new TransactionRepository(pool);
@@ -31,7 +27,7 @@ describe('TransactionRepository 캐싱', () => {
       name: 'Cache User',
       password: 'test-password-123',
       contact: { address: {} },
-      financialSnapshot: { monthlyIncome: 5000000 }
+      financialSnapshot: { monthlyIncome: 5000000 },
     });
     userId = user.id;
   });
@@ -92,7 +88,7 @@ describe('TransactionRepository 캐싱', () => {
     await userRepo.updateProfile(
       userId,
       { financialSnapshot: { monthlyIncome: 1000000 } },
-      profile!.metadata.version
+      profile!.metadata.version,
     );
     const flagged = await txnRepo.rescanForAnomalies(userId);
     expect(flagged.length).toBe(1);
@@ -106,7 +102,7 @@ describe('TransactionRepository 캐싱', () => {
       email: 'other@example.com',
       name: 'Other User',
       password: 'test-password-123',
-      contact: { address: {} }
+      contact: { address: {} },
     });
     const otherId = otherUser.id;
 

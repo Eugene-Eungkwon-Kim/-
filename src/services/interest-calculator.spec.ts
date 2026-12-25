@@ -7,14 +7,12 @@ import { describe, it, expect } from 'vitest';
 import { calculateLoanPayment } from './interest-calculator';
 
 describe('InterestCalculator.calculateLoanPayment()', () => {
-
   describe('[T-I001~I004] 기본 이자 계산', () => {
-
     it('[T-I001] 기본 대출 계산 (300만원, 3%, 36개월)', async () => {
       const result = await calculateLoanPayment({
         principal: 30000000,
         rate: 3,
-        term: 36
+        term: 36,
       });
 
       expect(result.monthlyPayment).toBeGreaterThan(0);
@@ -26,13 +24,13 @@ describe('InterestCalculator.calculateLoanPayment()', () => {
       const low = await calculateLoanPayment({
         principal: 30000000,
         rate: 2,
-        term: 36
+        term: 36,
       });
 
       const high = await calculateLoanPayment({
         principal: 30000000,
         rate: 5,
-        term: 36
+        term: 36,
       });
 
       expect(high.monthlyPayment).toBeGreaterThan(low.monthlyPayment);
@@ -43,13 +41,13 @@ describe('InterestCalculator.calculateLoanPayment()', () => {
       const short = await calculateLoanPayment({
         principal: 30000000,
         rate: 3,
-        term: 24
+        term: 24,
       });
 
       const long = await calculateLoanPayment({
         principal: 30000000,
         rate: 3,
-        term: 60
+        term: 60,
       });
 
       expect(long.monthlyPayment).toBeLessThan(short.monthlyPayment);
@@ -60,7 +58,7 @@ describe('InterestCalculator.calculateLoanPayment()', () => {
       const result = await calculateLoanPayment({
         principal: 30000000,
         rate: 0,
-        term: 36
+        term: 36,
       });
 
       expect(result.totalInterest).toBe(0);
@@ -70,12 +68,11 @@ describe('InterestCalculator.calculateLoanPayment()', () => {
   });
 
   describe('[T-I101~I104] 특수 조건 계산', () => {
-
     it('[T-I101] 초고이율 대출 (10% 이율)', async () => {
       const result = await calculateLoanPayment({
         principal: 10000000,
         rate: 10,
-        term: 24
+        term: 24,
       });
 
       expect(result.monthlyPayment).toBeGreaterThan(0);
@@ -88,7 +85,7 @@ describe('InterestCalculator.calculateLoanPayment()', () => {
       const result = await calculateLoanPayment({
         principal,
         rate: 2,
-        term: 600
+        term: 600,
       });
 
       const baseMonthlyPayment = principal / 600;
@@ -100,7 +97,7 @@ describe('InterestCalculator.calculateLoanPayment()', () => {
       const result = await calculateLoanPayment({
         principal: 1000000,
         rate: 4,
-        term: 12
+        term: 12,
       });
 
       expect(result.monthlyPayment).toBeGreaterThan(0);
@@ -113,7 +110,7 @@ describe('InterestCalculator.calculateLoanPayment()', () => {
       const result = await calculateLoanPayment({
         principal,
         rate: 2.5,
-        term: 240
+        term: 240,
       });
 
       expect(result.monthlyPayment).toBeGreaterThan(0);
@@ -123,13 +120,12 @@ describe('InterestCalculator.calculateLoanPayment()', () => {
   });
 
   describe('[T-I301~I303] 에러 처리', () => {
-
     it('[T-I301] 음수 원금 입력 거부', () => {
       expect(async () => {
         await calculateLoanPayment({
           principal: -10000000,
           rate: 3,
-          term: 36
+          term: 36,
         });
       }).rejects.toThrow('Principal must be greater than 0');
     });
@@ -139,7 +135,7 @@ describe('InterestCalculator.calculateLoanPayment()', () => {
         await calculateLoanPayment({
           principal: 30000000,
           rate: -1,
-          term: 36
+          term: 36,
         });
       }).rejects.toThrow('Interest rate must be between 0 and 100');
     });
@@ -149,10 +145,9 @@ describe('InterestCalculator.calculateLoanPayment()', () => {
         await calculateLoanPayment({
           principal: 30000000,
           rate: 3,
-          term: 0
+          term: 0,
         });
       }).rejects.toThrow('Term must be between 1 and 600 months');
     });
   });
-
 });

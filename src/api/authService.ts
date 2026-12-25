@@ -1,12 +1,20 @@
 import type { Pool } from 'pg';
 import { UserRepository } from '../repositories/UserRepository';
 import { InvalidCredentialsError, InvalidRefreshTokenError } from '../repositories/errors';
-import { IssuedRefreshToken, RefreshTokenRepository, VerifiedRefreshToken } from '../repositories/RefreshTokenRepository';
-import { UserProfile } from '../types/user';
-import { ServiceResult, toServiceResultAsync } from './errorMapping';
+import {
+  type IssuedRefreshToken,
+  RefreshTokenRepository,
+  type VerifiedRefreshToken,
+} from '../repositories/RefreshTokenRepository';
+import type { UserProfile } from '../types/user';
+import { type ServiceResult, toServiceResultAsync } from './errorMapping';
 import { validateLogin } from '../validation/requestValidation';
 
-export async function verifyCredentials(pool: Pool, email: string, password: string): Promise<ServiceResult<UserProfile>> {
+export async function verifyCredentials(
+  pool: Pool,
+  email: string,
+  password: string,
+): Promise<ServiceResult<UserProfile>> {
   return toServiceResultAsync(async () => {
     validateLogin({ email, password });
     const profile = await new UserRepository(pool).verifyPassword(email, password);
@@ -15,11 +23,17 @@ export async function verifyCredentials(pool: Pool, email: string, password: str
   });
 }
 
-export async function issueRefreshToken(pool: Pool, userId: string): Promise<ServiceResult<IssuedRefreshToken>> {
+export async function issueRefreshToken(
+  pool: Pool,
+  userId: string,
+): Promise<ServiceResult<IssuedRefreshToken>> {
   return toServiceResultAsync(async () => new RefreshTokenRepository(pool).issue(userId));
 }
 
-export async function verifyRefreshToken(pool: Pool, token: string): Promise<ServiceResult<VerifiedRefreshToken>> {
+export async function verifyRefreshToken(
+  pool: Pool,
+  token: string,
+): Promise<ServiceResult<VerifiedRefreshToken>> {
   return toServiceResultAsync(async () => {
     const result = await new RefreshTokenRepository(pool).verify(token);
     if (!result) throw new InvalidRefreshTokenError();
@@ -34,7 +48,7 @@ export async function verifyRefreshToken(pool: Pool, token: string): Promise<Ser
  */
 export async function revokeRefreshToken(
   pool: Pool,
-  token: string
+  token: string,
 ): Promise<ServiceResult<{ userId: string | null }>> {
   return toServiceResultAsync(async () => {
     const revoked = await new RefreshTokenRepository(pool).revoke(token);

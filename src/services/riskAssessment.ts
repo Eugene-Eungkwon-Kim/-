@@ -24,7 +24,9 @@ export async function assessRisk(input: any): Promise<any> {
   else incomeRiskScore = 70;
 
   const monthlyRate = 3.2 / 12 / 100;
-  const monthlyPayment = (loanAmount * (monthlyRate * Math.pow(1 + monthlyRate, loanTerm))) / (Math.pow(1 + monthlyRate, loanTerm) - 1);
+  const monthlyPayment =
+    (loanAmount * (monthlyRate * (1 + monthlyRate) ** loanTerm)) /
+    ((1 + monthlyRate) ** loanTerm - 1);
   const paymentRatio = (monthlyPayment / income) * 100;
   const repaymentRiskScore = paymentRatio > 50 ? 70 : paymentRatio > 40 ? 50 : 30;
 
@@ -34,10 +36,15 @@ export async function assessRisk(input: any): Promise<any> {
   const behavioralRiskScore = savingsRate < 10 ? 60 : savingsRate < 20 ? 40 : 20;
 
   const overallRiskScore = Math.round(
-    creditRiskScore * 0.3 + incomeRiskScore * 0.25 + repaymentRiskScore * 0.25 + systemRiskScore * 0.1 + behavioralRiskScore * 0.1
+    creditRiskScore * 0.3 +
+      incomeRiskScore * 0.25 +
+      repaymentRiskScore * 0.25 +
+      systemRiskScore * 0.1 +
+      behavioralRiskScore * 0.1,
   );
 
-  const basePD = creditScore >= 800 ? 0.5 : creditScore >= 700 ? 1.5 : creditScore >= 650 ? 3.5 : 8.0;
+  const basePD =
+    creditScore >= 800 ? 0.5 : creditScore >= 700 ? 1.5 : creditScore >= 650 ? 3.5 : 8.0;
   const pdAdjustment = (overallRiskScore / 100) * 5;
   const probabilityOfDefault = Math.min(100, basePD + pdAdjustment);
 
@@ -51,7 +58,7 @@ export async function assessRisk(input: any): Promise<any> {
   const mitigations = {
     immediate: [] as string[],
     shortTerm: [] as string[],
-    mediumTerm: [] as string[]
+    mediumTerm: [] as string[],
   };
 
   if (paymentRatio > 40) {
@@ -77,65 +84,75 @@ export async function assessRisk(input: any): Promise<any> {
       creditRisk: {
         score: creditRiskScore,
         assessment: creditScore >= 800 ? 'Excellent' : creditScore >= 700 ? 'Good' : 'Poor',
-        factors: [`Credit Score: ${creditScore}`]
+        factors: [`Credit Score: ${creditScore}`],
       },
       incomeRisk: {
         score: incomeRiskScore,
         stabilityIndex: employmentStability === 'stable' ? 0.9 : 0.5,
-        factorsOfConcern: []
+        factorsOfConcern: [],
       },
       repaymentRisk: {
         score: repaymentRiskScore,
         paymentRatio,
-        affordabilityIndex: paymentRatio <= 40 ? 0.8 : 0.4
+        affordabilityIndex: paymentRatio <= 40 ? 0.8 : 0.4,
       },
       systemRisk: {
         score: systemRiskScore,
         macroFactors: ['경제 성장률', '금리 환경'],
-        industryFactors: [input.industry || '금융']
+        industryFactors: [input.industry || '금융'],
       },
       behavioralRisk: {
         score: behavioralRiskScore,
         savingsRate,
-        creditDiscipline: savingsRate > 20 ? 'Excellent' : 'Moderate'
-      }
+        creditDiscipline: savingsRate > 20 ? 'Excellent' : 'Moderate',
+      },
     },
     scenarioAnalysis: {
       bestCase: {
         description: '신용도 개선 + 수입 증가 시나리오',
-        probabilityOfDefault: Math.max(0, probabilityOfDefault * 0.5)
+        probabilityOfDefault: Math.max(0, probabilityOfDefault * 0.5),
       },
       baseCase: {
         description: '현재 추세 유지',
-        probabilityOfDefault
+        probabilityOfDefault,
       },
       worstCase: {
         description: '경제 악화 + 실직 시나리오',
-        probabilityOfDefault: Math.min(100, probabilityOfDefault * 2)
-      }
+        probabilityOfDefault: Math.min(100, probabilityOfDefault * 2),
+      },
     },
     mitigationStrategies: mitigations,
     loanDecision: {
-      recommendation: riskLevel === 'very-low' || riskLevel === 'low' ? 'approve' : riskLevel === 'medium' ? 'approve-with-conditions' : 'decline',
-      reasoning: riskLevel === 'very-low' ? 'Excellent credit profile' : riskLevel === 'low' ? 'Good credit profile' : 'High risk factors',
+      recommendation:
+        riskLevel === 'very-low' || riskLevel === 'low'
+          ? 'approve'
+          : riskLevel === 'medium'
+            ? 'approve-with-conditions'
+            : 'decline',
+      reasoning:
+        riskLevel === 'very-low'
+          ? 'Excellent credit profile'
+          : riskLevel === 'low'
+            ? 'Good credit profile'
+            : 'High risk factors',
       conditions:
         riskLevel === 'medium'
           ? {
               requiredCollateral: Math.round(loanAmount * 0.3),
               coApplicantRequired: true,
               rateAdjustment: 1.5,
-              maxLoanAmount: loanAmount
+              maxLoanAmount: loanAmount,
             }
-          : undefined
+          : undefined,
     },
     monitoringPlan: {
       checkpoints: [
         {
           period: 6,
           metrics: ['Credit Score', 'Payment Status'],
-          triggers: ['Score drop > 50점', 'Payment delay']
-        }
-      ]
-    }
+          triggers: ['Score drop > 50점', 'Payment delay'],
+        },
+      ],
+    },
   };
 }

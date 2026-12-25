@@ -10,7 +10,7 @@ import {
   getAppliedVersionsAsync,
   loadMigrations,
   rollbackLastMigrationAsync,
-  validateMigrationsIntegrity
+  validateMigrationsIntegrity,
 } from '@db/migrationRunner';
 import { MIGRATIONS_DIR } from '@db/connection';
 import { UserRepository } from '@repositories/UserRepository';
@@ -41,14 +41,14 @@ function createSchemaPool(schema: string): Pool {
     user: process.env.PG_USER || 'postgres',
     ...(password ? { password } : {}),
     options: `-c search_path=${schema}`,
-    max: 5
+    max: 5,
   });
 }
 
 async function listTables(client: PoolClient): Promise<{ name: string }[]> {
   const result = await client.query(
     'SELECT tablename AS name FROM pg_tables WHERE schemaname = $1 ORDER BY tablename',
-    [TEST_SCHEMA]
+    [TEST_SCHEMA],
   );
   return result.rows;
 }
@@ -83,7 +83,7 @@ describe('Migration Framework (Day 5 - Task 8: 데이터 마이그레이션 프�
       // 중복 버전 + 빈 DOWN 섹션을 가진 결함 있는 마이그레이션을 시뮬레이션
       const brokenDir = writeTempMigrations({
         '001_a.sql': '-- UP\nCREATE TABLE a (id TEXT PRIMARY KEY);\n-- DOWN\nDROP TABLE a;',
-        '001_b.sql': '-- UP\nCREATE TABLE b (id TEXT PRIMARY KEY);\n-- DOWN\n'
+        '001_b.sql': '-- UP\nCREATE TABLE b (id TEXT PRIMARY KEY);\n-- DOWN\n',
       });
 
       const issues = validateMigrationsIntegrity(brokenDir);
@@ -119,8 +119,10 @@ describe('Migration Framework (Day 5 - Task 8: 데이터 마이그레이션 프�
 
     it('[T-API-A45] Dry-run은 SQL 오류가 있는 마이그레이션을 사전에 감지한다', async () => {
       const brokenDir = writeTempMigrations({
-        '001_ok.sql': '-- UP\nCREATE TABLE ok_table (id TEXT PRIMARY KEY);\n-- DOWN\nDROP TABLE ok_table;',
-        '002_broken.sql': '-- UP\nCREATE TABEL typo_syntax (id TEXT);\n-- DOWN\nDROP TABLE typo_syntax;'
+        '001_ok.sql':
+          '-- UP\nCREATE TABLE ok_table (id TEXT PRIMARY KEY);\n-- DOWN\nDROP TABLE ok_table;',
+        '002_broken.sql':
+          '-- UP\nCREATE TABEL typo_syntax (id TEXT);\n-- DOWN\nDROP TABLE typo_syntax;',
       });
 
       const result = await dryRunMigrationsAsync(client, brokenDir);
@@ -162,7 +164,10 @@ describe('Migration Framework (Day 5 - Task 8: 데이터 마이그레이션 프�
       const loans = new LoanRepository(pool);
       const checker = new IntegrityChecker(pool);
 
-      const registered = await users.register({ email: 'pipeline@example.com', name: 'Pipeline User' });
+      const registered = await users.register({
+        email: 'pipeline@example.com',
+        name: 'Pipeline User',
+      });
       const userId = registered.id;
       await loans.registerLoan({
         userId,
@@ -170,7 +175,7 @@ describe('Migration Framework (Day 5 - Task 8: 데이터 마이그레이션 프�
         originalAmount: 100000000,
         interestRate: 3.2,
         termMonths: 120,
-        startDate: '2026-01-01'
+        startDate: '2026-01-01',
       });
 
       const results = await checker.runFullCheck('2026-07-01');

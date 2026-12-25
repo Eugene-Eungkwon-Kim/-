@@ -7,7 +7,7 @@
  * 애플리케이션 검증을 우회하는 경로가 생기더라도 DB가 무결성을 보장한다).
  */
 
-import { RegisterUserInput, UpdateUserInput } from '../types/user';
+import type { RegisterUserInput, UpdateUserInput } from '../types/user';
 import { ValidationError } from '../repositories/errors';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -74,7 +74,10 @@ export function validateUpdateUserInput(updates: UpdateUserInput, asOfDate: stri
   }
   assertCreditScoreInRange(updates.creditProfile?.score);
   assertNonNegative('financialSnapshot.monthlyIncome', updates.financialSnapshot?.monthlyIncome);
-  assertNonNegative('financialSnapshot.monthlyExpenses', updates.financialSnapshot?.monthlyExpenses);
+  assertNonNegative(
+    'financialSnapshot.monthlyExpenses',
+    updates.financialSnapshot?.monthlyExpenses,
+  );
   assertNonNegative('financialSnapshot.totalAssets', updates.financialSnapshot?.totalAssets);
   assertNonNegative('financialSnapshot.totalDebt', updates.financialSnapshot?.totalDebt);
 }

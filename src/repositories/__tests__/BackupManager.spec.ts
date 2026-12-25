@@ -96,14 +96,14 @@ describe('BackupManager (Day 5 - Task 7: 백업 & 복구 시스템, δ=1005)', (
       const user = await users.register({
         email: 'rpo-user@example.com',
         name: 'RPO User',
-        financialSnapshot: { monthlyIncome: 5000000 }
+        financialSnapshot: { monthlyIncome: 5000000 },
       });
 
       await transactions.recordTransaction({
         userId: user.id,
         transactionType: 'deposit',
         amount: 100000,
-        occurredAt: '2026-01-01'
+        occurredAt: '2026-01-01',
       });
 
       const backup = await backups.createFullBackup();
@@ -113,7 +113,7 @@ describe('BackupManager (Day 5 - Task 7: 백업 & 복구 시스템, δ=1005)', (
         userId: user.id,
         transactionType: 'deposit',
         amount: 200000,
-        occurredAt: '2026-01-02'
+        occurredAt: '2026-01-02',
       });
 
       // 백업은 생성 시점의 상태를 캡처해야 한다
@@ -182,7 +182,7 @@ describe('BackupManager (Day 5 - Task 7: 백업 & 복구 시스템, δ=1005)', (
       // 보존기간을 초과한 미래 시점 기준으로는 정리되어야 한다
       const createdAt = backup.createdAt;
       const farFuture = new Date(
-        new Date(createdAt.replace(' ', 'T') + 'Z').getTime() + 10 * 24 * 60 * 60 * 1000
+        new Date(createdAt.replace(' ', 'T') + 'Z').getTime() + 10 * 24 * 60 * 60 * 1000,
       ).toISOString();
       const expired = await backups.pruneExpiredBackups(7, farFuture);
       expect(expired.prunedCount).toBe(1);
@@ -200,9 +200,9 @@ describe('BackupManager (Day 5 - Task 7: 백업 & 복구 시스템, δ=1005)', (
 
     it('[T-SVC-824] 존재하지 않는 백업 복원 시 예외 발생', async () => {
       const restoredPath = path.join(backupDir, 'restored.sql');
-      await expect(backups.restoreFromBackup('non-existent-backup-id', restoredPath)).rejects.toThrow(
-        BackupNotFoundError
-      );
+      await expect(
+        backups.restoreFromBackup('non-existent-backup-id', restoredPath),
+      ).rejects.toThrow(BackupNotFoundError);
     });
 
     it('[T-SVC-825] 빈 데이터베이스도 백업 가능', async () => {

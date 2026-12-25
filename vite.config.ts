@@ -14,8 +14,8 @@ export default defineConfig({
       '@repositories': path.resolve(__dirname, './src/repositories'),
       '@validation': path.resolve(__dirname, './src/validation'),
       '@api': path.resolve(__dirname, './src/api'),
-      '@audit': path.resolve(__dirname, './src/audit')
-    }
+      '@audit': path.resolve(__dirname, './src/audit'),
+    },
   },
 
   server: {
@@ -23,8 +23,8 @@ export default defineConfig({
       // 프론트엔드는 /api/*를 그대로 호출하고, Vite 개발 서버가 Fastify(src/server)로 전달한다
       '/api': {
         target: 'http://localhost:3001',
-        changeOrigin: true
-      }
-    }
-  }
+        changeOrigin: true,
+      },
+    },
+  },
 });

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import { BackupRecord } from '../types/backup';
+import type { BackupRecord } from '../types/backup';
 import { exportDatabaseInserts } from '../db/pg/pgDataExporter';
 
 interface BackupRow {
@@ -22,7 +22,7 @@ function mapRow(row: BackupRow): BackupRecord {
     sizeBytes: row.size_bytes,
     status: row.status as BackupRecord['status'],
     verified: row.verified === 1,
-    createdAt: row.created_at
+    createdAt: row.created_at,
   };
 }
 
@@ -38,7 +38,11 @@ export interface PruneResult {
   prunedIds: string[];
 }
 
-export function shouldRunBackup(lastBackupAt: string | null, now: string, intervalHours: number): boolean {
+export function shouldRunBackup(
+  lastBackupAt: string | null,
+  now: string,
+  intervalHours: number,
+): boolean {
   if (!lastBackupAt) return true;
   const elapsedMs = new Date(now).getTime() - new Date(lastBackupAt).getTime();
   return elapsedMs >= intervalHours * 60 * 60 * 1000;
@@ -47,7 +51,7 @@ export function shouldRunBackup(lastBackupAt: string | null, now: string, interv
 export class BackupManager {
   constructor(
     private readonly pool: Pool,
-    private readonly backupDir: string
+    private readonly backupDir: string,
   ) {
     fs.mkdirSync(backupDir, { recursive: true });
   }
@@ -69,7 +73,7 @@ export class BackupManager {
       await this.pool.query(
         `INSERT INTO backup_history (id, backup_type, backup_path, size_bytes, status, created_at)
          VALUES ($1, $2, $3, $4, $5, to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS.MS'))`,
-        [id, 'full', backupPath, sizeBytes, 'completed']
+        [id, 'full', backupPath, sizeBytes, 'completed'],
       );
 
       return this.getBackupOrThrow(id);
@@ -77,7 +81,7 @@ export class BackupManager {
       const sizeBytes = fs.existsSync(backupPath) ? fs.statSync(backupPath).size : 0;
       await this.pool.query(
         'INSERT INTO backup_history (id, backup_type, backup_path, size_bytes, status) VALUES ($1, $2, $3, $4, $5)',
-        [id, 'full', backupPath, sizeBytes, 'failed']
+        [id, 'full', backupPath, sizeBytes, 'failed'],
       );
       throw error;
     }
@@ -91,7 +95,9 @@ export class BackupManager {
 
   async listBackups(): Promise<BackupRecord[]> {
     // id를 보조 정렬키로 둬, 초 단위로만 기록된 과거 행들 사이에서도 순서가 흔들리지 않게 한다.
-    const result = await this.pool.query('SELECT * FROM backup_history ORDER BY created_at DESC, id DESC');
+    const result = await this.pool.query(
+      'SELECT * FROM backup_history ORDER BY created_at DESC, id DESC',
+    );
     return (result.rows as BackupRow[]).map(mapRow);
   }
 
@@ -110,7 +116,10 @@ export class BackupManager {
       verified = false;
     }
 
-    await this.pool.query('UPDATE backup_history SET verified = $1 WHERE id = $2', [verified ? 1 : 0, backupId]);
+    await this.pool.query('UPDATE backup_history SET verified = $1 WHERE id = $2', [
+      verified ? 1 : 0,
+      backupId,
+    ]);
     return verified;
   }
 
@@ -129,7 +138,7 @@ export class BackupManager {
   async pruneExpiredBackups(retentionDays: number, now: string): Promise<PruneResult> {
     const expiredResult = await this.pool.query(
       `SELECT id, backup_path FROM backup_history WHERE CAST(created_at AS TIMESTAMP) < (CAST($2 AS TIMESTAMP) - ($1 || ' days')::INTERVAL)`,
-      [retentionDays, now]
+      [retentionDays, now],
     );
     const expired = expiredResult.rows as { id: string; backup_path: string }[];
 
@@ -139,10 +148,7 @@ export class BackupManager {
 
     if (expired.length > 0) {
       const ids = expired.map((r) => r.id);
-      await this.pool.query(
-        `DELETE FROM backup_history WHERE id = ANY($1)`,
-        [ids]
-      );
+      await this.pool.query(`DELETE FROM backup_history WHERE id = ANY($1)`, [ids]);
     }
 
     return { prunedCount: expired.length, prunedIds: expired.map((r) => r.id) };

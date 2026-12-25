@@ -10,9 +10,9 @@ export const openAPISchemas = {
     type: 'object',
     properties: {
       success: { type: 'boolean', const: true },
-      data: { type: 'object' }
+      data: { type: 'object' },
     },
-    required: ['success', 'data']
+    required: ['success', 'data'],
   },
   ErrorResponse: {
     type: 'object',
@@ -22,12 +22,12 @@ export const openAPISchemas = {
         type: 'object',
         properties: {
           code: { type: 'string' },
-          message: { type: 'string' }
+          message: { type: 'string' },
         },
-        required: ['code', 'message']
-      }
+        required: ['code', 'message'],
+      },
     },
-    required: ['success', 'error']
+    required: ['success', 'error'],
   },
 
   // ============ 에러 타입 ============
@@ -39,10 +39,10 @@ export const openAPISchemas = {
         type: 'object',
         properties: {
           code: { const: 'VALIDATION_ERROR' },
-          message: { type: 'string' }
-        }
-      }
-    }
+          message: { type: 'string' },
+        },
+      },
+    },
   },
   DuplicateEmail: {
     type: 'object',
@@ -52,10 +52,10 @@ export const openAPISchemas = {
         type: 'object',
         properties: {
           code: { const: 'DUPLICATE_EMAIL' },
-          message: { type: 'string' }
-        }
-      }
-    }
+          message: { type: 'string' },
+        },
+      },
+    },
   },
   NotFound: {
     type: 'object',
@@ -64,11 +64,13 @@ export const openAPISchemas = {
       error: {
         type: 'object',
         properties: {
-          code: { enum: ['USER_NOT_FOUND', 'LOAN_NOT_FOUND', 'TRANSACTION_NOT_FOUND', 'BACKUP_NOT_FOUND'] },
-          message: { type: 'string' }
-        }
-      }
-    }
+          code: {
+            enum: ['USER_NOT_FOUND', 'LOAN_NOT_FOUND', 'TRANSACTION_NOT_FOUND', 'BACKUP_NOT_FOUND'],
+          },
+          message: { type: 'string' },
+        },
+      },
+    },
   },
   Unauthorized: {
     type: 'object',
@@ -78,10 +80,10 @@ export const openAPISchemas = {
         type: 'object',
         properties: {
           code: { enum: ['INVALID_CREDENTIALS', 'INVALID_REFRESH_TOKEN'] },
-          message: { type: 'string' }
-        }
-      }
-    }
+          message: { type: 'string' },
+        },
+      },
+    },
   },
   Forbidden: {
     type: 'object',
@@ -91,10 +93,10 @@ export const openAPISchemas = {
         type: 'object',
         properties: {
           code: { const: 'FORBIDDEN' },
-          message: { type: 'string' }
-        }
-      }
-    }
+          message: { type: 'string' },
+        },
+      },
+    },
   },
 
   // ============ 도메인 모델 ============
@@ -109,15 +111,15 @@ export const openAPISchemas = {
       contact: { $ref: '#/components/schemas/UserContact' },
       creditProfile: { $ref: '#/components/schemas/CreditProfile' },
       financialSnapshot: { $ref: '#/components/schemas/FinancialSnapshot' },
-      metadata: { $ref: '#/components/schemas/UserMetadata' }
-    }
+      metadata: { $ref: '#/components/schemas/UserMetadata' },
+    },
   },
   UserContact: {
     type: 'object',
     properties: {
       phone: { type: 'string', nullable: true },
-      address: { $ref: '#/components/schemas/UserAddress' }
-    }
+      address: { $ref: '#/components/schemas/UserAddress' },
+    },
   },
   UserAddress: {
     type: 'object',
@@ -125,8 +127,8 @@ export const openAPISchemas = {
       street: { type: 'string', nullable: true },
       city: { type: 'string', nullable: true },
       zipCode: { type: 'string', nullable: true },
-      country: { type: 'string', nullable: true }
-    }
+      country: { type: 'string', nullable: true },
+    },
   },
   UserEmployment: {
     type: 'object',
@@ -134,8 +136,8 @@ export const openAPISchemas = {
       status: { type: 'string', enum: ['employed', 'self-employed', 'unemployed', 'student'] },
       industry: { type: 'string', nullable: true },
       company: { type: 'string', nullable: true },
-      tenure: { type: 'integer', nullable: true }
-    }
+      tenure: { type: 'integer', nullable: true },
+    },
   },
   UserMetadata: {
     type: 'object',
@@ -145,8 +147,8 @@ export const openAPISchemas = {
       role: { type: 'string', enum: ['user', 'admin'] },
       createdAt: { type: 'string', format: 'date-time' },
       updatedAt: { type: 'string', format: 'date-time' },
-      lastLoginAt: { type: 'string', format: 'date-time', nullable: true }
-    }
+      lastLoginAt: { type: 'string', format: 'date-time', nullable: true },
+    },
   },
   CreditProfile: {
     type: 'object',
@@ -154,8 +156,8 @@ export const openAPISchemas = {
       score: { type: 'integer', minimum: 300, maximum: 850, nullable: true },
       grade: { type: 'string', enum: ['A', 'B', 'C', 'D', 'F'], nullable: true },
       inquiries: { type: 'integer', minimum: 0 },
-      delinquency: { type: 'integer', minimum: 0 }
-    }
+      delinquency: { type: 'integer', minimum: 0 },
+    },
   },
   FinancialSnapshot: {
     type: 'object',
@@ -164,8 +166,8 @@ export const openAPISchemas = {
       monthlyExpenses: { type: 'number', nullable: true },
       totalAssets: { type: 'number', nullable: true },
       totalDebt: { type: 'number', nullable: true },
-      savingsRate: { type: 'number', nullable: true }
-    }
+      savingsRate: { type: 'number', nullable: true },
+    },
   },
   Loan: {
     type: 'object',
@@ -181,26 +183,32 @@ export const openAPISchemas = {
       startDate: { type: 'string', format: 'date' },
       scheduledEndDate: { type: 'string', format: 'date' },
       nextPaymentDate: { type: 'string', format: 'date', nullable: true },
-      createdAt: { type: 'string', format: 'date-time' }
-    }
+      createdAt: { type: 'string', format: 'date-time' },
+    },
   },
   Transaction: {
     type: 'object',
     properties: {
       id: { type: 'string', format: 'uuid' },
       userId: { type: 'string', format: 'uuid' },
-      transactionType: { type: 'string', enum: ['deposit', 'withdrawal', 'loan_payment', 'fee', 'adjustment'] },
+      transactionType: {
+        type: 'string',
+        enum: ['deposit', 'withdrawal', 'loan_payment', 'fee', 'adjustment'],
+      },
       amount: { type: 'number', minimum: 0 },
       occurredAt: { type: 'string', format: 'date' },
-      createdAt: { type: 'string', format: 'date-time' }
-    }
+      createdAt: { type: 'string', format: 'date-time' },
+    },
   },
   AuditLog: {
     type: 'object',
     properties: {
       id: { type: 'string', format: 'uuid' },
       userId: { type: 'string', format: 'uuid' },
-      action: { type: 'string', enum: ['CREATE', 'READ', 'UPDATE', 'DELETE', 'PAYMENT', 'LOAN_APPROVAL', 'LOGIN', 'LOGOUT'] },
+      action: {
+        type: 'string',
+        enum: ['CREATE', 'READ', 'UPDATE', 'DELETE', 'PAYMENT', 'LOAN_APPROVAL', 'LOGIN', 'LOGOUT'],
+      },
       resourceType: { type: 'string' },
       resourceId: { type: 'string' },
       changesBefore: { type: 'object', nullable: true },
@@ -208,8 +216,8 @@ export const openAPISchemas = {
       metadataIp: { type: 'string', nullable: true },
       status: { type: 'string', enum: ['success', 'failure'] },
       errorMessage: { type: 'string', nullable: true },
-      createdAt: { type: 'string', format: 'date-time' }
-    }
+      createdAt: { type: 'string', format: 'date-time' },
+    },
   },
   BackupRecord: {
     type: 'object',
@@ -219,8 +227,8 @@ export const openAPISchemas = {
       size: { type: 'integer' },
       integrity: { type: 'string', enum: ['verified', 'pending', 'failed'] },
       createdAt: { type: 'string', format: 'date-time' },
-      hash: { type: 'string' }
-    }
+      hash: { type: 'string' },
+    },
   },
 
   // Phase 15 - Section 2/3
@@ -229,39 +237,45 @@ export const openAPISchemas = {
     properties: {
       id: { type: 'string', format: 'uuid' },
       userId: { type: 'string', format: 'uuid' },
-      metric: { type: 'string', enum: ['creditScore', 'financialHealthScore', 'riskScore', 'debtToIncomeRatio'] },
+      metric: {
+        type: 'string',
+        enum: ['creditScore', 'financialHealthScore', 'riskScore', 'debtToIncomeRatio'],
+      },
       severity: { type: 'string', enum: ['warning', 'critical', 'resolved'] },
       value: { type: 'number' },
       threshold: { type: 'number' },
       snapshotDate: { type: 'string', format: 'date' },
       readAt: { type: 'string', nullable: true },
-      createdAt: { type: 'string' }
-    }
+      createdAt: { type: 'string' },
+    },
   },
   MonthlyTrendPoint: {
     type: 'object',
     properties: {
       month: { type: 'string', description: 'YYYY-MM' },
       totalAmount: { type: 'number' },
-      transactionCount: { type: 'integer' }
-    }
+      transactionCount: { type: 'integer' },
+    },
   },
   TrendPoint: {
     type: 'object',
     properties: {
       date: { type: 'string', format: 'date' },
-      value: { type: 'number' }
-    }
+      value: { type: 'number' },
+    },
   },
   PerformanceComparison: {
     type: 'object',
     properties: {
-      metric: { type: 'string', enum: ['creditScore', 'financialHealthScore', 'riskScore', 'monthlySurplus'] },
+      metric: {
+        type: 'string',
+        enum: ['creditScore', 'financialHealthScore', 'riskScore', 'monthlySurplus'],
+      },
       from: { $ref: '#/components/schemas/TrendPoint' },
       to: { $ref: '#/components/schemas/TrendPoint' },
       change: { type: 'number' },
-      changePercent: { type: 'number' }
-    }
+      changePercent: { type: 'number' },
+    },
   },
   ThresholdAlert: {
     type: 'object',
@@ -270,8 +284,8 @@ export const openAPISchemas = {
       date: { type: 'string', format: 'date' },
       value: { type: 'number' },
       threshold: { type: 'number' },
-      severity: { type: 'string', enum: ['warning', 'critical'] }
-    }
+      severity: { type: 'string', enum: ['warning', 'critical'] },
+    },
   },
   FinancialSnapshotRecord: {
     type: 'object',
@@ -288,8 +302,8 @@ export const openAPISchemas = {
       riskScore: { type: 'number' },
       riskLevel: { type: 'string' },
       probabilityOfDefault: { type: 'number' },
-      createdAt: { type: 'string' }
-    }
+      createdAt: { type: 'string' },
+    },
   },
   TransactionSummary: {
     type: 'object',
@@ -299,8 +313,8 @@ export const openAPISchemas = {
       totalDeposits: { type: 'number' },
       totalWithdrawals: { type: 'number' },
       flaggedCount: { type: 'integer' },
-      lastTransactionAt: { type: 'string', nullable: true }
-    }
+      lastTransactionAt: { type: 'string', nullable: true },
+    },
   },
   DashboardView: {
     type: 'object',
@@ -309,9 +323,13 @@ export const openAPISchemas = {
       monthlyTrend: { type: 'array', items: { $ref: '#/components/schemas/MonthlyTrendPoint' } },
       latestSnapshot: { $ref: '#/components/schemas/FinancialSnapshotRecord', nullable: true },
       activeAlerts: { type: 'array', items: { $ref: '#/components/schemas/ThresholdAlert' } },
-      degraded: { type: 'array', items: { type: 'string' }, description: '조합 중 실패해 낮춰진 필드 이름' }
-    }
-  }
+      degraded: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '조합 중 실패해 낮춰진 필드 이름',
+      },
+    },
+  },
 };
 
 /**
@@ -335,9 +353,9 @@ const errorShape = (description: string) =>
       error: {
         type: 'object',
         additionalProperties: true,
-        properties: { code: { type: 'string' }, message: { type: 'string' } }
-      }
-    }
+        properties: { code: { type: 'string' }, message: { type: 'string' } },
+      },
+    },
   }) as const;
 
 const NOTIFICATION_SHAPE = {
@@ -352,8 +370,8 @@ const NOTIFICATION_SHAPE = {
     threshold: { type: 'number' },
     snapshotDate: { type: 'string' },
     readAt: { type: 'string', nullable: true },
-    createdAt: { type: 'string' }
-  }
+    createdAt: { type: 'string' },
+  },
 } as const;
 
 const MONTHLY_TREND_POINT_SHAPE = {
@@ -362,14 +380,14 @@ const MONTHLY_TREND_POINT_SHAPE = {
   properties: {
     month: { type: 'string' },
     totalAmount: { type: 'number' },
-    transactionCount: { type: 'integer' }
-  }
+    transactionCount: { type: 'integer' },
+  },
 } as const;
 
 const TREND_POINT_SHAPE = {
   type: 'object',
   additionalProperties: true,
-  properties: { date: { type: 'string' }, value: { type: 'number' } }
+  properties: { date: { type: 'string' }, value: { type: 'number' } },
 } as const;
 
 const PERFORMANCE_COMPARISON_SHAPE = {
@@ -380,8 +398,8 @@ const PERFORMANCE_COMPARISON_SHAPE = {
     from: TREND_POINT_SHAPE,
     to: TREND_POINT_SHAPE,
     change: { type: 'number' },
-    changePercent: { type: 'number' }
-  }
+    changePercent: { type: 'number' },
+  },
 } as const;
 
 const THRESHOLD_ALERT_SHAPE = {
@@ -392,8 +410,8 @@ const THRESHOLD_ALERT_SHAPE = {
     date: { type: 'string' },
     value: { type: 'number' },
     threshold: { type: 'number' },
-    severity: { type: 'string', enum: ['warning', 'critical'] }
-  }
+    severity: { type: 'string', enum: ['warning', 'critical'] },
+  },
 } as const;
 
 const AUDIT_LOG_ENTRY_SHAPE = {
@@ -406,8 +424,8 @@ const AUDIT_LOG_ENTRY_SHAPE = {
     action: { type: 'string' },
     actorId: { type: 'string', nullable: true },
     changes: { type: 'object', additionalProperties: true },
-    occurredAt: { type: 'string' }
-  }
+    occurredAt: { type: 'string' },
+  },
 } as const;
 
 const DASHBOARD_VIEW_SHAPE = {
@@ -418,8 +436,8 @@ const DASHBOARD_VIEW_SHAPE = {
     monthlyTrend: { type: 'array', items: MONTHLY_TREND_POINT_SHAPE },
     latestSnapshot: { type: 'object', additionalProperties: true, nullable: true },
     activeAlerts: { type: 'array', items: THRESHOLD_ALERT_SHAPE },
-    degraded: { type: 'array', items: { type: 'string' } }
-  }
+    degraded: { type: 'array', items: { type: 'string' } },
+  },
 } as const;
 
 // 각 라우트의 스키마 설정
@@ -438,11 +456,14 @@ export const routeSchemas = {
         employment: {
           type: 'object',
           properties: {
-            status: { type: 'string', enum: ['employed', 'self-employed', 'unemployed', 'student'] },
+            status: {
+              type: 'string',
+              enum: ['employed', 'self-employed', 'unemployed', 'student'],
+            },
             industry: { type: 'string' },
             company: { type: 'string' },
-            tenure: { type: 'integer' }
-          }
+            tenure: { type: 'integer' },
+          },
         },
         contact: {
           type: 'object',
@@ -454,16 +475,16 @@ export const routeSchemas = {
                 street: { type: 'string' },
                 city: { type: 'string' },
                 zipCode: { type: 'string' },
-                country: { type: 'string' }
-              }
-            }
-          }
+                country: { type: 'string' },
+              },
+            },
+          },
         },
         creditProfile: {
           type: 'object',
           properties: {
-            score: { type: 'integer', minimum: 300, maximum: 850 }
-          }
+            score: { type: 'integer', minimum: 300, maximum: 850 },
+          },
         },
         financialSnapshot: {
           type: 'object',
@@ -472,29 +493,29 @@ export const routeSchemas = {
             monthlyExpenses: { type: 'number' },
             totalAssets: { type: 'number' },
             totalDebt: { type: 'number' },
-            savingsRate: { type: 'number' }
-          }
-        }
+            savingsRate: { type: 'number' },
+          },
+        },
       },
-      required: ['email', 'name', 'password']
+      required: ['email', 'name', 'password'],
     },
     response: {
       200: {
         description: '회원가입 성공',
         type: 'object',
-        additionalProperties: true
+        additionalProperties: true,
       },
       400: {
         description: '입력 검증 오류',
         type: 'object',
-        additionalProperties: true
+        additionalProperties: true,
       },
       409: {
         description: '이메일 중복',
         type: 'object',
-        additionalProperties: true
-      }
-    }
+        additionalProperties: true,
+      },
+    },
   },
 
   postLogin: {
@@ -504,9 +525,9 @@ export const routeSchemas = {
       type: 'object',
       properties: {
         email: { type: 'string', format: 'email' },
-        password: { type: 'string', minLength: 8 }
+        password: { type: 'string', minLength: 8 },
       },
-      required: ['email', 'password']
+      required: ['email', 'password'],
     },
     response: {
       200: {
@@ -519,13 +540,13 @@ export const routeSchemas = {
             properties: {
               token: { type: 'string', description: 'JWT Access Token' },
               refreshToken: { type: 'string', description: 'Refresh Token' },
-              user: { $ref: '#/components/schemas/User' }
-            }
-          }
-        }
+              user: { $ref: '#/components/schemas/User' },
+            },
+          },
+        },
       },
-      401: { $ref: '#/components/responses/Unauthorized' }
-    }
+      401: { $ref: '#/components/responses/Unauthorized' },
+    },
   },
 
   postRefresh: {
@@ -534,9 +555,9 @@ export const routeSchemas = {
     body: {
       type: 'object',
       properties: {
-        refreshToken: { type: 'string' }
+        refreshToken: { type: 'string' },
       },
-      required: ['refreshToken']
+      required: ['refreshToken'],
     },
     response: {
       200: {
@@ -548,13 +569,13 @@ export const routeSchemas = {
             type: 'object',
             properties: {
               token: { type: 'string' },
-              refreshToken: { type: 'string' }
-            }
-          }
-        }
+              refreshToken: { type: 'string' },
+            },
+          },
+        },
       },
-      401: { $ref: '#/components/responses/Unauthorized' }
-    }
+      401: { $ref: '#/components/responses/Unauthorized' },
+    },
   },
 
   postLogout: {
@@ -563,9 +584,9 @@ export const routeSchemas = {
     body: {
       type: 'object',
       properties: {
-        refreshToken: { type: 'string' }
+        refreshToken: { type: 'string' },
       },
-      required: ['refreshToken']
+      required: ['refreshToken'],
     },
     response: {
       200: {
@@ -573,10 +594,10 @@ export const routeSchemas = {
         type: 'object',
         properties: {
           success: { const: true },
-          data: { type: 'object' }
-        }
-      }
-    }
+          data: { type: 'object' },
+        },
+      },
+    },
   },
 
   // 사용자 관리
@@ -586,8 +607,8 @@ export const routeSchemas = {
     params: {
       type: 'object',
       properties: {
-        userId: { type: 'string', format: 'uuid' }
-      }
+        userId: { type: 'string', format: 'uuid' },
+      },
     },
     response: {
       200: {
@@ -595,12 +616,12 @@ export const routeSchemas = {
         type: 'object',
         properties: {
           success: { const: true },
-          data: { $ref: '#/components/schemas/User' }
-        }
+          data: { $ref: '#/components/schemas/User' },
+        },
       },
-      404: { $ref: '#/components/responses/NotFound' }
+      404: { $ref: '#/components/responses/NotFound' },
     },
-    security: [{ Bearer: [] }]
+    security: [{ Bearer: [] }],
   },
 
   // 대출
@@ -615,9 +636,16 @@ export const routeSchemas = {
         originalAmount: { type: 'number', minimum: 1000, maximum: 1000000000 },
         interestRate: { type: 'number', minimum: 0.5, maximum: 20 },
         termMonths: { type: 'integer', minimum: 12, maximum: 600 },
-        startDate: { type: 'string', format: 'date' }
+        startDate: { type: 'string', format: 'date' },
       },
-      required: ['userId', 'productId', 'originalAmount', 'interestRate', 'termMonths', 'startDate']
+      required: [
+        'userId',
+        'productId',
+        'originalAmount',
+        'interestRate',
+        'termMonths',
+        'startDate',
+      ],
     },
     response: {
       200: {
@@ -625,12 +653,12 @@ export const routeSchemas = {
         type: 'object',
         properties: {
           success: { const: true },
-          data: { $ref: '#/components/schemas/Loan' }
-        }
+          data: { $ref: '#/components/schemas/Loan' },
+        },
       },
-      400: { $ref: '#/components/responses/ValidationError' }
+      400: { $ref: '#/components/responses/ValidationError' },
     },
-    security: [{ Bearer: [] }]
+    security: [{ Bearer: [] }],
   },
 
   // 거래
@@ -641,11 +669,14 @@ export const routeSchemas = {
       type: 'object',
       properties: {
         userId: { type: 'string', format: 'uuid' },
-        transactionType: { type: 'string', enum: ['deposit', 'withdrawal', 'loan_payment', 'fee', 'adjustment'] },
+        transactionType: {
+          type: 'string',
+          enum: ['deposit', 'withdrawal', 'loan_payment', 'fee', 'adjustment'],
+        },
         amount: { type: 'number', minimum: 0.01, maximum: 10000000 },
-        occurredAt: { type: 'string', format: 'date' }
+        occurredAt: { type: 'string', format: 'date' },
       },
-      required: ['userId', 'transactionType', 'amount', 'occurredAt']
+      required: ['userId', 'transactionType', 'amount', 'occurredAt'],
     },
     response: {
       200: {
@@ -653,12 +684,12 @@ export const routeSchemas = {
         type: 'object',
         properties: {
           success: { const: true },
-          data: { $ref: '#/components/schemas/Transaction' }
-        }
+          data: { $ref: '#/components/schemas/Transaction' },
+        },
       },
-      400: { $ref: '#/components/responses/ValidationError' }
+      400: { $ref: '#/components/responses/ValidationError' },
     },
-    security: [{ Bearer: [] }]
+    security: [{ Bearer: [] }],
   },
 
   // 감사
@@ -671,8 +702,8 @@ export const routeSchemas = {
         limit: { type: 'integer', default: 100 },
         offset: { type: 'integer', default: 0 },
         action: { type: 'string' },
-        resourceType: { type: 'string' }
-      }
+        resourceType: { type: 'string' },
+      },
     },
     response: {
       200: {
@@ -685,18 +716,18 @@ export const routeSchemas = {
             properties: {
               logs: {
                 type: 'array',
-                items: { $ref: '#/components/schemas/AuditLog' }
+                items: { $ref: '#/components/schemas/AuditLog' },
               },
               total: { type: 'integer' },
               limit: { type: 'integer' },
-              offset: { type: 'integer' }
-            }
-          }
-        }
+              offset: { type: 'integer' },
+            },
+          },
+        },
       },
-      403: { $ref: '#/components/responses/Forbidden' }
+      403: { $ref: '#/components/responses/Forbidden' },
     },
-    security: [{ Bearer: [] }]
+    security: [{ Bearer: [] }],
   },
 
   // ---- Phase 15 - Section 3: 분석 API 노출 ----
@@ -711,7 +742,7 @@ export const routeSchemas = {
     params: {
       type: 'object',
       properties: { userId: { type: 'string', format: 'uuid' } },
-      required: ['userId']
+      required: ['userId'],
     },
     response: {
       200: {
@@ -719,12 +750,12 @@ export const routeSchemas = {
         type: 'object',
         properties: {
           success: { const: true },
-          data: { type: 'array', items: MONTHLY_TREND_POINT_SHAPE }
-        }
+          data: { type: 'array', items: MONTHLY_TREND_POINT_SHAPE },
+        },
       },
-      403: errorShape('권한 없음')
+      403: errorShape('권한 없음'),
     },
-    security: [{ Bearer: [] }]
+    security: [{ Bearer: [] }],
   },
 
   postSnapshotCompare: {
@@ -733,15 +764,15 @@ export const routeSchemas = {
     params: {
       type: 'object',
       properties: { userId: { type: 'string', format: 'uuid' } },
-      required: ['userId']
+      required: ['userId'],
     },
     body: {
       type: 'object',
       properties: {
         fromDate: { type: 'string', format: 'date' },
-        toDate: { type: 'string', format: 'date' }
+        toDate: { type: 'string', format: 'date' },
       },
-      required: ['fromDate', 'toDate']
+      required: ['fromDate', 'toDate'],
     },
     response: {
       200: {
@@ -749,13 +780,13 @@ export const routeSchemas = {
         type: 'object',
         properties: {
           success: { const: true },
-          data: { type: 'array', items: PERFORMANCE_COMPARISON_SHAPE }
-        }
+          data: { type: 'array', items: PERFORMANCE_COMPARISON_SHAPE },
+        },
       },
       403: errorShape('권한 없음'),
-      404: errorShape('리소스를 찾을 수 없음')
+      404: errorShape('리소스를 찾을 수 없음'),
     },
-    security: [{ Bearer: [] }]
+    security: [{ Bearer: [] }],
   },
 
   getTransactionAuditLog: {
@@ -766,8 +797,8 @@ export const routeSchemas = {
       properties: {
         transactionId: { type: 'string' },
         from: { type: 'string', format: 'date' },
-        to: { type: 'string', format: 'date' }
-      }
+        to: { type: 'string', format: 'date' },
+      },
     },
     response: {
       200: {
@@ -775,12 +806,12 @@ export const routeSchemas = {
         type: 'object',
         properties: {
           success: { const: true },
-          data: { type: 'array', items: AUDIT_LOG_ENTRY_SHAPE }
-        }
+          data: { type: 'array', items: AUDIT_LOG_ENTRY_SHAPE },
+        },
       },
-      403: errorShape('권한 없음')
+      403: errorShape('권한 없음'),
     },
-    security: [{ Bearer: [] }]
+    security: [{ Bearer: [] }],
   },
 
   getDashboard: {
@@ -789,7 +820,7 @@ export const routeSchemas = {
     params: {
       type: 'object',
       properties: { userId: { type: 'string', format: 'uuid' } },
-      required: ['userId']
+      required: ['userId'],
     },
     response: {
       200: {
@@ -797,12 +828,12 @@ export const routeSchemas = {
         type: 'object',
         properties: {
           success: { const: true },
-          data: DASHBOARD_VIEW_SHAPE
-        }
+          data: DASHBOARD_VIEW_SHAPE,
+        },
       },
-      403: errorShape('권한 없음')
+      403: errorShape('권한 없음'),
     },
-    security: [{ Bearer: [] }]
+    security: [{ Bearer: [] }],
   },
 
   // ---- Phase 15 - Section 2: 실시간 알림 ----
@@ -813,14 +844,14 @@ export const routeSchemas = {
     params: {
       type: 'object',
       properties: { userId: { type: 'string', format: 'uuid' } },
-      required: ['userId']
+      required: ['userId'],
     },
     querystring: {
       type: 'object',
       properties: {
         unreadOnly: { type: 'string', enum: ['true', 'false'] },
-        limit: { type: 'integer', minimum: 1 }
-      }
+        limit: { type: 'integer', minimum: 1 },
+      },
     },
     response: {
       200: {
@@ -828,12 +859,12 @@ export const routeSchemas = {
         type: 'object',
         properties: {
           success: { const: true },
-          data: { type: 'array', items: NOTIFICATION_SHAPE }
-        }
+          data: { type: 'array', items: NOTIFICATION_SHAPE },
+        },
       },
-      403: errorShape('권한 없음')
+      403: errorShape('권한 없음'),
     },
-    security: [{ Bearer: [] }]
+    security: [{ Bearer: [] }],
   },
 
   getUnreadCount: {
@@ -842,7 +873,7 @@ export const routeSchemas = {
     params: {
       type: 'object',
       properties: { userId: { type: 'string', format: 'uuid' } },
-      required: ['userId']
+      required: ['userId'],
     },
     response: {
       200: {
@@ -850,12 +881,16 @@ export const routeSchemas = {
         type: 'object',
         properties: {
           success: { const: true },
-          data: { type: 'object', additionalProperties: true, properties: { count: { type: 'integer' } } }
-        }
+          data: {
+            type: 'object',
+            additionalProperties: true,
+            properties: { count: { type: 'integer' } },
+          },
+        },
       },
-      403: errorShape('권한 없음')
+      403: errorShape('권한 없음'),
     },
-    security: [{ Bearer: [] }]
+    security: [{ Bearer: [] }],
   },
 
   postNotificationRead: {
@@ -865,9 +900,9 @@ export const routeSchemas = {
       type: 'object',
       properties: {
         userId: { type: 'string', format: 'uuid' },
-        id: { type: 'string' }
+        id: { type: 'string' },
       },
-      required: ['userId', 'id']
+      required: ['userId', 'id'],
     },
     response: {
       200: {
@@ -875,17 +910,18 @@ export const routeSchemas = {
         type: 'object',
         properties: {
           success: { const: true },
-          data: NOTIFICATION_SHAPE
-        }
+          data: NOTIFICATION_SHAPE,
+        },
       },
       403: errorShape('권한 없음'),
-      404: errorShape('리소스를 찾을 수 없음')
+      404: errorShape('리소스를 찾을 수 없음'),
     },
-    security: [{ Bearer: [] }]
+    security: [{ Bearer: [] }],
   },
 
   postNotificationTicket: {
-    description: 'SSE 스트림용 1회용 티켓 발급 (EventSource가 Authorization 헤더를 설정할 수 없어 필요)',
+    description:
+      'SSE 스트림용 1회용 티켓 발급 (EventSource가 Authorization 헤더를 설정할 수 없어 필요)',
     tags: ['Notifications'],
     response: {
       200: {
@@ -897,14 +933,14 @@ export const routeSchemas = {
             type: 'object',
             properties: {
               ticket: { type: 'string', format: 'uuid' },
-              expiresInMs: { type: 'integer' }
-            }
-          }
-        }
+              expiresInMs: { type: 'integer' },
+            },
+          },
+        },
       },
-      401: errorShape('인증 실패')
+      401: errorShape('인증 실패'),
     },
-    security: [{ Bearer: [] }]
+    security: [{ Bearer: [] }],
   },
 
   // SSE는 reply.hijack()으로 Fastify의 응답 관리에서 빠져나가므로 response 스키마를
@@ -919,8 +955,8 @@ export const routeSchemas = {
     // consumeTicket이 판단하므로 여기서는 문서화만 하고 검증하지 않는다.
     querystring: {
       type: 'object',
-      properties: { ticket: { type: 'string', description: '1회용 SSE 티켓 (60초 만료)' } }
+      properties: { ticket: { type: 'string', description: '1회용 SSE 티켓 (60초 만료)' } },
     },
-    security: []
-  }
+    security: [],
+  },
 };

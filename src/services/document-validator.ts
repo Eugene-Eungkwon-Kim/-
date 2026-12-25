@@ -5,15 +5,17 @@
  */
 
 import {
-  DocumentValidationInput,
-  DocumentValidationResult,
-  DocumentValidationResponse,
+  type DocumentValidationInput,
+  type DocumentValidationResult,
+  type DocumentValidationResponse,
   VALID_DOCUMENT_TYPES,
   MAX_FILE_SIZE,
-  MAX_TOTAL_SIZE
+  MAX_TOTAL_SIZE,
 } from '../types/document';
 
-export async function validateDocument(input: DocumentValidationInput): Promise<DocumentValidationResult> {
+export async function validateDocument(
+  input: DocumentValidationInput,
+): Promise<DocumentValidationResult> {
   const errors: string[] = [];
 
   // 파일 존재 여부 확인
@@ -22,7 +24,7 @@ export async function validateDocument(input: DocumentValidationInput): Promise<
     return {
       filename: 'unknown',
       valid: false,
-      errors
+      errors,
     };
   }
 
@@ -40,13 +42,15 @@ export async function validateDocument(input: DocumentValidationInput): Promise<
 
   // 파일 타입 확인
   if (!VALID_DOCUMENT_TYPES.includes(type)) {
-    errors.push(`File type ${type} is not allowed. Allowed types: ${VALID_DOCUMENT_TYPES.join(', ')}`);
+    errors.push(
+      `File type ${type} is not allowed. Allowed types: ${VALID_DOCUMENT_TYPES.join(', ')}`,
+    );
   }
 
   return {
     filename: name || 'unknown',
     valid: errors.length === 0,
-    errors
+    errors,
   };
 }
 
@@ -58,11 +62,13 @@ export async function validateDocuments(files: File[]): Promise<DocumentValidati
   if (!files || files.length === 0) {
     return {
       allValid: false,
-      validations: [{
-        filename: 'unknown',
-        valid: false,
-        errors: ['At least one file is required']
-      }]
+      validations: [
+        {
+          filename: 'unknown',
+          valid: false,
+          errors: ['At least one file is required'],
+        },
+      ],
     };
   }
 
@@ -77,15 +83,18 @@ export async function validateDocuments(files: File[]): Promise<DocumentValidati
   if (totalSize > MAX_TOTAL_SIZE) {
     return {
       allValid: false,
-      validations: validations.map(v => ({
+      validations: validations.map((v) => ({
         ...v,
-        errors: [...v.errors, `Total file size exceeds maximum of ${MAX_TOTAL_SIZE / 1024 / 1024}MB`]
-      }))
+        errors: [
+          ...v.errors,
+          `Total file size exceeds maximum of ${MAX_TOTAL_SIZE / 1024 / 1024}MB`,
+        ],
+      })),
     };
   }
 
   return {
-    allValid: validations.every(v => v.valid),
-    validations
+    allValid: validations.every((v) => v.valid),
+    validations,
   };
 }

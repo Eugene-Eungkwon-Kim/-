@@ -4,7 +4,7 @@ import {
   dryRunMigrationsAsync,
   getMigrationStatusAsync,
   rollbackLastMigrationAsync,
-  validateMigrationsIntegrity
+  validateMigrationsIntegrity,
 } from './migrationRunner';
 
 /**
