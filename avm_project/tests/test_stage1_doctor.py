@@ -162,3 +162,45 @@ def test_collector_raw_pieces_are_not_listed(root):
 
     assert "데이터 파일 2개" in listed and "rtms_stage1/raw/" not in listed
     assert "raw/other.csv" in listed
+
+
+@pytest.fixture
+def no_keys(monkeypatch):
+    for name in doctor.KEY_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(doctor, "check_git", lambda _: ([], []))
+
+
+def test_missing_trade_table_is_not_a_blocker_when_collection_is_ready(root, tmp_path, no_keys):
+    _db(root / "npl_avm.db", "auction_results", ["낙찰금액", "sale_date", "address"])
+    env = tmp_path / "repo" / "avm_project" / ".env"
+    env.parent.mkdir(parents=True)
+    env.write_text("DATAGOVKR_DECODING_KEY=SECRET-KEY\n", encoding="utf-8")
+
+    lines, blockers = doctor.diagnose(str(root), tmp_path / "repo", tmp_path)
+
+    assert blockers == [] and any("직접 수집 가능" in line for line in lines)
+    assert "SECRET-KEY" not in "\n".join(lines)
+
+
+def test_missing_trade_table_without_a_key_names_what_to_add(root, tmp_path, no_keys):
+    _db(root / "npl_avm.db", "auction_results", ["낙찰금액", "sale_date", "address"])
+    blockers = doctor.diagnose(str(root), tmp_path, tmp_path)[1]
+
+    assert len(blockers) == 1 and "§6-1" in blockers[0] and "DATAGOVKR_DECODING_KEY" in blockers[0]
+
+
+def test_runs_without_requests_and_names_it(tmp_path):
+    """requests 는 지침서 §3 설치 목록에 없다. 없어도 진단은 끝까지 돌고 이름을 알려야 한다."""
+    folder = tmp_path / "loan4u_avm_data"
+    _db(folder / "npl_avm.db", "auction_results", ["낙찰금액", "sale_date", "address"])
+    script = Path(doctor.__file__)
+    code = ("import runpy, sys; sys.modules['requests'] = None; "
+            f"sys.path.insert(0, {str(script.parent)!r}); sys.argv = ['x', '--data-root', {str(folder)!r}]; "
+            f"runpy.run_path({str(script)!r}, run_name='__main__')")
+
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8",
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8", "HOME": str(tmp_path)}, timeout=120)
+
+    assert done.returncode == doctor.EXIT_BLOCKED, done.stderr
+    assert "requests 패키지" in done.stdout and "Traceback" not in done.stderr

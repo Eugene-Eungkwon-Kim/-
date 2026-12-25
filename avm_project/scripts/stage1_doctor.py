@@ -16,11 +16,12 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator, Optional, Sequence
+from typing import Optional, Sequence
 
 from console import tolerate_console_encoding
 from data_locator import resolve_data_root
 from exceptions import DataRootNotFoundError, DataValidationError
+from rtms_keys import KEY_ENV_VARS
 
 EXIT_OK, EXIT_BLOCKED = 0, 75
 PACKAGES = ("pandas", "numpy", "sklearn", "lightgbm", "xgboost", "duckdb")
@@ -33,6 +34,7 @@ ROLES = {
     "단지키": re.compile(r"complex|apt|단지|pnu|parcel|jibun|지번|building|address", re.I),
 }
 AUCTION = re.compile(r"auction|bid|npl|apprais|낙찰|경매|감정", re.I)
+NO_TRADE_TABLE = "§6-1 실거래로 보이는 테이블(가격·거래일·단지키, 경매 아님)이 없음"
 
 
 @dataclass(frozen=True)
@@ -161,7 +163,29 @@ def check_data(explicit: Optional[str]) -> tuple[list[str], list[str]]:
                      + " ".join(f"{role}={column}" for role, column in c.matched.items()))
     lines += [f"  읽기 실패 {item}" for item in unreadable[:3]]
     usable = [c for c in candidates if c.complete and not c.auction_like]
-    return lines, [] if usable else ["§6-1 실거래로 보이는 테이블(가격·거래일·단지키, 경매 아님)이 없음"]
+    return lines, [] if usable else [NO_TRADE_TABLE]
+
+
+def has_api_key(env_file: Path) -> bool:
+    """키 값은 읽어서 어디에도 내보내지 않고, 설정 여부만 본다."""
+    if any(os.environ.get(name) for name in KEY_ENV_VARS):
+        return True
+    if not env_file.is_file() or importlib.util.find_spec("dotenv") is None:
+        return False
+    from dotenv import dotenv_values
+
+    values = dotenv_values(env_file)
+    return any(values.get(name) for name in KEY_ENV_VARS)
+
+
+def check_collector(repo: Path) -> tuple[list[str], list[str]]:
+    """실거래 테이블이 없을 때, 국토부에서 직접 받을 수 있는 상태인지 본다."""
+    missing = [] if importlib.util.find_spec("requests") else ["requests 패키지(pip install requests python-dotenv)"]
+    if not has_api_key(repo / "avm_project" / ".env"):
+        missing.append("API 키(avm_project\\.env 의 DATAGOVKR_DECODING_KEY, python-dotenv 필요)")
+    if missing:
+        return [], [f"{NO_TRADE_TABLE}, 직접 수집에 필요한 것: {', '.join(missing)}"]
+    return ["실거래 테이블 없음 → 국토부에서 직접 수집 가능(지침서 S1-2). 키가 유효한지는 수집해 봐야 안다"], []
 
 
 def check_journal(home: Path) -> str:
@@ -177,6 +201,9 @@ def diagnose(explicit: Optional[str], repo: Path, home: Path) -> tuple[list[str]
     lines = [f"Python {sys.version.split()[0]} | 없는 패키지: {', '.join(missing) or '없음'}"]
     blockers = [f"패키지 없음: {', '.join(missing)}"] if missing else []
     data = (["데이터 점검 건너뜀: pandas 설치 후 다시 실행"], []) if "pandas" in missing else check_data(explicit)
+    if data[1] == [NO_TRADE_TABLE]:
+        extra, blocked = check_collector(repo)
+        data = (data[0] + extra, blocked)
     for part_lines, part_blockers in (check_git(repo), data):
         lines += part_lines
         blockers += part_blockers
