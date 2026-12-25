@@ -144,7 +144,7 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
     await page.keyboard.press('Tab');
     const firstFocused = await page.evaluate(() => document.activeElement?.tagName);
 
-    expect(['BUTTON', 'A', 'INPUT']).toContain(firstFocused);
+    expect(['BUTTON', 'A', 'INPUT', 'SELECT']).toContain(firstFocused);
 
     // Tab 연속 입력으로 모든 포커스 가능 요소 순회
     for (let i = 0; i < 10; i++) {
@@ -155,7 +155,7 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
         // 마지막에 body로 돌아옴 = 정상
         break;
       }
-      expect(['BUTTON', 'A', 'INPUT']).toContain(focused);
+      expect(['BUTTON', 'A', 'INPUT', 'SELECT']).toContain(focused);
     }
   });
 
@@ -212,25 +212,12 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
 
     for (let i = 0; i < count; i++) {
       const input = inputs.nth(i);
-      const id = await input.getAttribute('id');
       const ariaLabel = await input.getAttribute('aria-label');
       const ariaLabelledby = await input.getAttribute('aria-labelledby');
+      // labels 는 label[for] 연결과 <label> 로 감싼 경우를 모두 포함한다
+      const labelCount = await input.evaluate((el) => (el as HTMLInputElement).labels?.length ?? 0);
 
-      // label 태그로 연결되는지 또는 aria-label 필수
-      if (id) {
-        const label = page.locator(`label[for="${id}"]`);
-        const hasLabel = (await label.count()) > 0;
-
-        if (!hasLabel) {
-          expect(ariaLabel || ariaLabelledby).toBeTruthy(
-            `Form field #${id} must have label or aria-label`,
-          );
-        }
-      } else {
-        expect(ariaLabel || ariaLabelledby).toBeTruthy(
-          `Form field without id must have aria-label or aria-labelledby`,
-        );
-      }
+      expect(labelCount > 0 || Boolean(ariaLabel || ariaLabelledby)).toBe(true);
     }
   });
 
