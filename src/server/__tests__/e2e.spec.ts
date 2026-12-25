@@ -33,7 +33,7 @@ describe('인증 & 권한 종단 시나리오 (Day 8 - Task 6)', () => {
       payload: {
         email: 'e2e-alice@example.com',
         name: 'E2E Alice',
-        password: 'alice-secret-1234',
+        password: 'alice-secret-1234', // gitleaks:allow
         creditProfile: { score: 780 },
       },
     });
@@ -44,7 +44,7 @@ describe('인증 & 권한 종단 시나리오 (Day 8 - Task 6)', () => {
     const loginRes = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
-      payload: { email: 'e2e-alice@example.com', password: 'alice-secret-1234' },
+      payload: { email: 'e2e-alice@example.com', password: 'alice-secret-1234' }, // gitleaks:allow
     });
     expect(loginRes.statusCode).toBe(200);
     const aliceToken = loginRes.json().data.token;
@@ -87,12 +87,12 @@ describe('인증 & 권한 종단 시나리오 (Day 8 - Task 6)', () => {
     await app.inject({
       method: 'POST',
       url: '/api/users',
-      payload: { email: 'e2e-bob@example.com', name: 'E2E Bob', password: 'bob-secret-1234' },
+      payload: { email: 'e2e-bob@example.com', name: 'E2E Bob', password: 'bob-secret-1234' }, // gitleaks:allow
     });
     const bobLoginRes = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
-      payload: { email: 'e2e-bob@example.com', password: 'bob-secret-1234' },
+      payload: { email: 'e2e-bob@example.com', password: 'bob-secret-1234' }, // gitleaks:allow
     });
     const bobToken = bobLoginRes.json().data.token;
 

@@ -18,7 +18,7 @@ describe('TransactionRepository 캐싱', () => {
   let userId: string;
 
   beforeEach(async () => {
-    process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'; // gitleaks:allow
     pool = await initializeTestDatabase();
     userRepo = new UserRepository(pool);
     txnRepo = new TransactionRepository(pool);

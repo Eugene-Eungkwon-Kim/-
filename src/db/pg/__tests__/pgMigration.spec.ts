@@ -106,7 +106,7 @@ describe('PostgreSQL 데이터 내보내기 (pgDataExporter)', () => {
   let pool: Pool;
 
   beforeEach(async () => {
-    process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'; // gitleaks:allow
     pool = await initializeTestDatabase();
   });
 
