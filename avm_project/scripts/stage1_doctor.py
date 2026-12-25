@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator, Optional, Sequence
 
+from console import tolerate_console_encoding
 from data_locator import resolve_data_root
 from exceptions import DataRootNotFoundError, DataValidationError
 from table_sources import detect_format, list_tables
@@ -168,13 +169,12 @@ def diagnose(explicit: Optional[str], repo: Path, home: Path) -> tuple[list[str]
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    tolerate_console_encoding()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data-root", help="loan4u_avm_data 폴더(없으면 드라이브를 찾는다)")
     args = parser.parse_args(argv)
     repo = Path(__file__).resolve().parents[2]
     lines, blockers = diagnose(args.data_root, repo, Path.home())
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
     print("\n".join(lines))
     return EXIT_BLOCKED if blockers else EXIT_OK
 

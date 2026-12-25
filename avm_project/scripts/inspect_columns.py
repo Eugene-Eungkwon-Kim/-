@@ -19,6 +19,7 @@ from typing import Sequence
 
 import pandas as pd
 
+from console import tolerate_console_encoding
 from exceptions import DataValidationError
 from table_sources import TableInfo, detect_format, list_tables, read_columns
 
@@ -168,6 +169,7 @@ def inspect_file(path: Path, encoding: str = "auto", max_rows: int = 100_000,
 
 
 def main() -> int:
+    tolerate_console_encoding()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path, help="CSV 또는 DuckDB/SQLite 파일")
     parser.add_argument("--table", help="DB 파일일 때 점검할 테이블 (없으면 테이블 목록을 출력)")
