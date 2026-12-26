@@ -12,6 +12,34 @@ Phase 작업은 범위 밖입니다.
 
 ---
 
+## 2026-12-26
+
+### 수정
+- **`pytest` 가 수집 단계에서 중단되던 마지막 파일** (`a24288a`)
+  `phase14_2_kr_model_integration_test.py` 를 저장소 루트에서 수집하면
+  collection error 로 중단됐습니다.
+
+  원인은 단순히 `sys.path` 누락이 아니라 패키지 구조입니다.
+  `avm_project/` 와 `avm_project/scripts/` 둘 다 `__init__.py` 가 있어
+  패키지이므로, pytest 는 테스트 파일의 폴더가 아니라 저장소 루트를
+  `sys.path` 에 넣습니다. 그래서 맨 이름 임포트가 해석되지 않습니다 —
+  임포트 가능한 이름이 `avm_project.scripts.phase14_2_kr_inference`
+  이기 때문입니다. `tests/` 는 `__init__.py` 가 없어 같은 방식의
+  `from helpers import …` 가 잘 동작하고, 같은 폴더의
+  `test_prune_backups.py` 가 통과하던 것도 거기에 명시적
+  `sys.path.insert` 가 있어서였습니다.
+
+  같은 폴더를 `sys.path` 에 직접 넣어 직접 실행과 pytest 수집 양쪽을
+  지켰습니다. 수집 오류 21개 → 20개.
+
+  같은 폴더의 다른 스크립트 37개도 맨 이름 임포트를 쓰지만 그대로 두었습니다.
+  `python scripts/foo.py` 로 직접 실행하면 파이썬이 스크립트 폴더를
+  `sys.path` 에 자동으로 넣으므로 동작하고, pytest 가 수집하지도 않습니다.
+
+  남은 20개는 전부 미설치 서드파티 의존성(`sklearn` 10, `fastapi` 4,
+  `joblib`·`sqlalchemy` 2, `psutil`·`scipy` 1)이며 `requirements` 에
+  모두 선언돼 있음을 확인했습니다. 코드 문제가 아닙니다.
+
 ## 2026-12-25
 
 ### 정리
