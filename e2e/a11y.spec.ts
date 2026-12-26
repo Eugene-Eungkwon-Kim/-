@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { injectAxe, checkA11y } from 'axe-playwright';
+import { injectAxe } from 'axe-playwright';
 
 // D22, D23, D21 접근성 회귀 방지 테스트
 // 주요 검증:

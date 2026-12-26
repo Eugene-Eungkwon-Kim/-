@@ -105,7 +105,7 @@ export function hashData(data: string): string {
  * @throws 저장된 암호문을 현재 키로 복호화할 수 없을 때
  */
 export async function verifyEncryptionKeyAgainstDb(pool: {
-  query: (text: string, values?: any[]) => Promise<{ rows: any[] }>;
+  query: (text: string, values?: unknown[]) => Promise<{ rows: unknown[] }>;
 }): Promise<'ok' | 'no-data'> {
   const result = await pool.query(
     'SELECT encrypted_email FROM users WHERE encrypted_email IS NOT NULL LIMIT 1',

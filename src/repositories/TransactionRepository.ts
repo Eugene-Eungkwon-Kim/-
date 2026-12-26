@@ -217,7 +217,7 @@ export class TransactionRepository {
       return await this.cache.getOrCompute(`txn:${userId}:summary`, () =>
         this.computeSummary(userId),
       );
-    } catch (cacheError) {
+    } catch {
       // If cache layer fails (e.g., Redis connection error), fall back to direct computation
       return this.computeSummary(userId);
     }
@@ -247,7 +247,7 @@ export class TransactionRepository {
       return await this.cache.getOrCompute(`txn:${userId}:trend`, () =>
         this.computeMonthlyTrend(userId),
       );
-    } catch (cacheError) {
+    } catch {
       // If cache layer fails (e.g., Redis connection error), fall back to direct computation
       return this.computeMonthlyTrend(userId);
     }

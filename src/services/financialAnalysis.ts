@@ -5,7 +5,15 @@
  * 옮겼다 (Day6에서 이 둘만 추출하고 financialAnalysis는 남겨뒀던 것을 Day7에서 마저 처리).
  * 계산 로직은 변경하지 않았다 (Day4에서 이미 검증된 5개 테스트가 그대로 통과해야 한다).
  */
-export async function analyzeFinancials(input: any): Promise<any> {
+export interface FinancialAnalysisInput {
+  userId?: string;
+  monthlyIncome?: number;
+  monthlyExpenses?: number;
+  totalDebt?: number;
+  totalAssets?: number;
+}
+
+export async function analyzeFinancials(input: FinancialAnalysisInput) {
   const monthlyIncome = input.monthlyIncome || 4000000;
   const monthlyExpenses = input.monthlyExpenses || 1500000;
   const totalDebt = input.totalDebt || 100000000;

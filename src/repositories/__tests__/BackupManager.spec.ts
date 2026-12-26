@@ -182,7 +182,7 @@ describe('BackupManager (Day 5 - Task 7: 백업 & 복구 시스템, δ=1005)', (
       // 보존기간을 초과한 미래 시점 기준으로는 정리되어야 한다
       const createdAt = backup.createdAt;
       const farFuture = new Date(
-        new Date(createdAt.replace(' ', 'T') + 'Z').getTime() + 10 * 24 * 60 * 60 * 1000,
+        new Date(`${createdAt.replace(' ', 'T')}Z`).getTime() + 10 * 24 * 60 * 60 * 1000,
       ).toISOString();
       const expired = await backups.pruneExpiredBackups(7, farFuture);
       expect(expired.prunedCount).toBe(1);

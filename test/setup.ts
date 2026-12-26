@@ -27,7 +27,7 @@ beforeAll(async () => {
 afterEach(async () => {
   try {
     await cleanupTestDatabase();
-  } catch (error) {
+  } catch {
     // DB 정리 실패는 무시 (테스트에서 DB를 사용하지 않은 경우)
   }
   server.resetHandlers();
@@ -38,7 +38,7 @@ afterAll(async () => {
   server.close();
   try {
     await closeTestDatabase();
-  } catch (error) {
+  } catch {
     // DB 정리 실패는 무시
   }
 });
