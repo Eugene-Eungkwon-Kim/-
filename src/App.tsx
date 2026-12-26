@@ -175,7 +175,7 @@ export default function App() {
       <header>
         <h1>MAARS 데모</h1>
         <p style={{ color: '#666' }}>
-          실제 SQLite 백엔드(Fastify + 서비스 계층, JWT 인증)와 연동된 최소 데모입니다.
+          실제 PostgreSQL 백엔드(Fastify + 서비스 계층, JWT 인증)와 연동된 최소 데모입니다.
         </p>
       </header>
 
