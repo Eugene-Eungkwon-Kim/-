@@ -12,10 +12,16 @@ property, using the shared 22-feature contract (phase14_2_kr_inference).
 import argparse
 import json
 import logging
+import sys
 from pathlib import Path
 from typing import Dict, List
 
 import numpy as np
+
+# avm_project/scripts 는 __init__.py 가 있어 패키지다. 그래서 pytest 는 저장소
+# 루트를 sys.path 에 넣고, 맨 이름 임포트는 실패한다 — 같은 폴더를 직접 넣어
+# 직접 실행(python scripts/..._test.py)과 pytest 수집 양쪽에서 동작하게 한다.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from phase14_2_kr_inference import build_feature_vector, load_contract
 
