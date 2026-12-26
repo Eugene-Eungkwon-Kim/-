@@ -370,10 +370,10 @@ export const loanHandlers = [
 
   // 대출상품 조회 (고급 기능 포함: 정렬, 페이징, 적합도 점수)
   rest.get('/api/v1/loans/products', (req, res, ctx) => {
-    const creditScore = parseInt(req.url.searchParams.get('creditScore') || '700');
+    const creditScore = parseInt(req.url.searchParams.get('creditScore') || '700', 10);
     const sortBy = req.url.searchParams.get('sortBy') || 'rate';
-    const limit = parseInt(req.url.searchParams.get('limit') || '10');
-    const offset = parseInt(req.url.searchParams.get('offset') || '0');
+    const limit = parseInt(req.url.searchParams.get('limit') || '10', 10);
+    const offset = parseInt(req.url.searchParams.get('offset') || '0', 10);
 
     // 신용점수에 따라 상품 범위 결정
     let allProducts = [];
@@ -633,8 +633,8 @@ export const loanHandlers = [
     const { userId } = req.params;
     const status = req.url.searchParams.get('status');
     const sortBy = req.url.searchParams.get('sortBy') || 'date';
-    const limit = parseInt(req.url.searchParams.get('limit') || '10');
-    const offset = parseInt(req.url.searchParams.get('offset') || '0');
+    const limit = parseInt(req.url.searchParams.get('limit') || '10', 10);
+    const offset = parseInt(req.url.searchParams.get('offset') || '0', 10);
 
     // 모의 사용자 대출 포트폴리오
     let userLoans: any[] = [];
@@ -749,7 +749,7 @@ export const loanHandlers = [
   // 신용도 이력 조회
   rest.get('/api/v1/users/:userId/credit-history', (req, res, ctx) => {
     const { userId } = req.params;
-    const months = parseInt(req.url.searchParams.get('months') || '12');
+    const months = parseInt(req.url.searchParams.get('months') || '12', 10);
     const format = req.url.searchParams.get('format') || 'summary';
 
     const history: any[] = [];

@@ -120,7 +120,7 @@ export async function simulateConcurrentLoad(
             } else {
               failureCount++;
             }
-          } catch (error) {
+          } catch {
             failureCount++;
             const latency = performance.now() - reqStart;
             latencies.push(latency);
