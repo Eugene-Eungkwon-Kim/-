@@ -406,7 +406,7 @@ def _evaluate_claimed(study: Study, label: str, prep: Prepared, req: Request,
     """The claim is already consumed; leave a diagnostic marker if evaluation aborts."""
     try:
         return _evaluate(prep, req, None, approved=approved)
-    except Exception as exc:
+    except BaseException as exc:  # 사용자 중단(Ctrl+C)도 시도를 소진하므로 흔적을 남긴다.
         message = str(exc)[:300] if isinstance(exc, DataValidationError) else ""
         with contextlib.suppress(DataValidationError):
             study.record_abort(label, type(exc).__name__, message)

@@ -52,7 +52,10 @@ class TableSpec:
 
 
 def load_manifest(path: Path) -> list[TableSpec]:
-    manifest = json.loads(path.read_text(encoding="utf-8-sig"))
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise DataValidationError(f"Manifest cannot be read: {type(exc).__name__}") from exc
     if not isinstance(manifest, dict) or manifest.get("schema") != "avm.real-data.manifest.v1":
         raise DataValidationError("UNSUPPORTED_MANIFEST_SCHEMA: actual source mapping required")
     tables = manifest.get("tables")

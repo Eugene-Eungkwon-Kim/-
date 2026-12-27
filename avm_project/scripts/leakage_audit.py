@@ -57,11 +57,11 @@ def audit_feature_dependence(X: pd.DataFrame, y: pd.Series, threshold: float = D
     cv = KFold(n_splits=5, shuffle=True, random_state=42)
     model = GradientBoostingRegressor(random_state=42)
 
-    base = cross_val_score(model, X, y, cv=cv, scoring="r2").mean()
+    base = cross_val_score(model, X, y, cv=cv, scoring="r2", error_score="raise").mean()
     print(f"   기준 R² (전체 특성): {base:.4f}")
 
     for col in X.columns:
-        reduced = cross_val_score(model, X.drop(columns=[col]), y, cv=cv, scoring="r2").mean()
+        reduced = cross_val_score(model, X.drop(columns=[col]), y, cv=cv, scoring="r2", error_score="raise").mean()
         drop = base - reduced
         if drop > threshold:
             print(f"   🚨 {col} 제거 시 R² {base:.4f} → {reduced:.4f} (Δ-{drop:.4f}) 단일 특성 과의존")
@@ -80,7 +80,7 @@ def audit_split_gap(df: pd.DataFrame, X: pd.DataFrame, y: pd.Series, time_col: s
     model = GradientBoostingRegressor(random_state=42)
 
     cv = KFold(n_splits=5, shuffle=True, random_state=42)
-    random_r2 = cross_val_score(model, X, y, cv=cv, scoring="r2").mean()
+    random_r2 = cross_val_score(model, X, y, cv=cv, scoring="r2", error_score="raise").mean()
     print(f"   랜덤 K-fold R²: {random_r2:.4f}")
 
     if time_col and time_col in df.columns:
