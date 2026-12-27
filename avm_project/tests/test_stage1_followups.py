@@ -22,7 +22,7 @@ import count_cancelled_duplicates as counts
 import leakage_audit
 from app.integrations.korea_api import KoreaLandAPI
 from exceptions import DataValidationError
-from holdout_state import Study, study_lock
+from holdout_state import LOCK_MARKER, Study, study_lock
 
 HOLDER = """
 import sys, time
@@ -56,6 +56,14 @@ def test_a_live_holder_blocks_and_a_killed_one_does_not(tmp_path):
         process.wait(timeout=30)
         with study_lock(tmp_path):
             pass
+
+
+def test_lock_file_starts_with_its_marker_and_can_be_taken_again(tmp_path):
+    for _ in range(2):
+        with study_lock(tmp_path):
+            pass
+
+    assert (tmp_path / "study.lock").read_bytes() == LOCK_MARKER
 
 
 @pytest.mark.parametrize("content", [b"Evaluation in progress; stale lock requires custodian review.\n", b""])

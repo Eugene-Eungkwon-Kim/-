@@ -66,6 +66,13 @@ def _try_lock(fd: int) -> None:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
+def _unlock(fd: int) -> None:
+    """Windows 는 닫기 전에 명시적으로 풀지 않으면 해제 시점이 보장되지 않는다."""
+    if os.name == "nt":
+        os.lseek(fd, LOCK_OFFSET, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
 def _open_lock(path: Path) -> int:
     """잠금을 잡은 파일 기술자. 표식 없는 기존 파일은 이전 버전의 것이라 자동 복구하지 않는다."""
     flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
@@ -76,6 +83,7 @@ def _open_lock(path: Path) -> int:
     try:
         _try_lock(fd)
         if created:
+            os.lseek(fd, 0, os.SEEK_SET)  # Windows 잠금이 위치를 옮겨 놓는다.
             os.write(fd, LOCK_MARKER)
             os.fsync(fd)
         else:
@@ -99,6 +107,7 @@ def study_lock(directory: Path) -> Iterator[None]:
     try:
         yield
     finally:
+        _unlock(fd)
         os.close(fd)
 
 
