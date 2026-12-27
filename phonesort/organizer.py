@@ -8,7 +8,9 @@
    삭제는 `--delete-duplicates` 를 켠 경우에만 한다.
 """
 
+import os
 import shutil
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable
@@ -300,7 +302,10 @@ class Organizer:
         expected_digest = hashing.full_digest(source) if self.verify else None
 
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(source), str(target))
+        try:
+            os.rename(source, target)
+        except OSError:  # 다른 드라이브
+            self._copy_then_remove(source, target, expected_size, expected_digest)
 
         # 이 지점부터는 원본이 이미 사라졌다. 검증에 실패해도 되돌릴 수 없으니
         # 최소한 저널에 남겨 어디로 갔는지, 왜 의심스러운지 추적 가능하게 한다.
@@ -310,6 +315,21 @@ class Organizer:
         if expected_digest is not None and hashing.full_digest(target) != expected_digest:
             self.journal.record("move-failed", source, target)
             raise OSError(f"내용 검증 실패: {target}")
+
+    def _copy_then_remove(self, source: Path, target: Path, size: int, digest: str | None) -> None:
+        """임시 이름으로 복사해 확인한 뒤에만 원본을 지운다.
+
+        디스크가 차거나 중간에 끊겨도 원본은 남고, 잘린 파일이 실제 이름으로 남지 않는다.
+        """
+        partial = target.with_name(f".partial-{uuid.uuid4().hex}")
+        try:
+            shutil.copy2(source, partial)
+            if partial.stat().st_size != size or (digest and hashing.full_digest(partial) != digest):
+                raise OSError(f"복사 검증 실패: {target}")
+            os.replace(partial, target)
+        finally:
+            partial.unlink(missing_ok=True)
+        source.unlink()
 
     # ── 뒷정리 ──────────────────────────────────────────────────────────────
 

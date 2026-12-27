@@ -6,7 +6,7 @@
 
 import re
 import struct
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 try:
@@ -144,8 +144,10 @@ def _mvhd_date(fp, start: int, end: int) -> datetime | None:
     if seconds == 0:
         return None
     try:
-        return _plausible(QUICKTIME_EPOCH + timedelta(seconds=seconds))
-    except OverflowError:
+        # mvhd 는 UTC 다. 사진(EXIF)·파일 시각과 맞춰 이 컴퓨터의 시간대로 바꾼다
+        created = QUICKTIME_EPOCH.replace(tzinfo=timezone.utc) + timedelta(seconds=seconds)
+        return _plausible(created.astimezone().replace(tzinfo=None))
+    except (OverflowError, OSError, ValueError):
         return None
 
 
