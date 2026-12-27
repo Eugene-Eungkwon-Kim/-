@@ -62,10 +62,19 @@ def path_exists(remote: str) -> bool:
     return bool(out) and "No such file" not in out and "not found" not in out.lower()
 
 
-def pull_all(dest: Path, dry_run: bool = False) -> tuple[Path, int]:
+def _set_aside(local: Path) -> Path:
+    """받다 만 폴더를 숨긴다. 정리 대상에서 빠지고 파일은 남는다."""
+    target, counter = local.with_name(f".failed_{local.name}"), 1
+    while target.exists():
+        target, counter = local.with_name(f".failed_{local.name}_{counter}"), counter + 1
+    return local.rename(target)
+
+
+def pull_all(dest: Path, dry_run: bool = False) -> tuple[Path, int, list[str]]:
     """기기의 표준 폴더를 `dest/raw_from_device` 아래로 받아온다."""
     raw_root = dest / RAW_DIR_NAME
     pulled = 0
+    failed: list[str] = []
     for remote in ANDROID_PATHS:
         if not path_exists(remote):
             continue
@@ -76,6 +85,8 @@ def pull_all(dest: Path, dry_run: bool = False) -> tuple[Path, int]:
             code, out = adb("pull", "-a", remote, str(local))
             if code != 0:
                 print(f"  [경고] {remote} 가져오기 실패: {out}")
+                print(f"  받다 만 파일은 정리하지 않고 남깁니다: {_set_aside(local)}")
+                failed.append(remote)
                 continue
         pulled += 1
-    return raw_root, pulled
+    return raw_root, pulled, failed
