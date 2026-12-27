@@ -68,7 +68,10 @@ def _db_errors() -> tuple[type[Exception], ...]:
 
 
 def _fetch(path: Path, fmt: str, sql: str) -> tuple[list[str], list[tuple]]:
-    connection = _connect(path, fmt)
+    try:
+        connection = _connect(path, fmt)
+    except _db_errors() as exc:
+        raise DataValidationError(f"DB 를 열 수 없습니다(다른 프로그램이 쓰는 중일 수 있음): {exc}") from exc
     try:
         cursor = connection.execute(sql)
         names = [item[0] for item in cursor.description or []]

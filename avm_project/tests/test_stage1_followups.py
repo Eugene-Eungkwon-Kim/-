@@ -19,6 +19,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import collect_stage1_rtms as collector
 import count_cancelled_duplicates as counts
+import stage1_doctor as doctor
+import table_sources
 import leakage_audit
 from app.integrations.korea_api import KoreaLandAPI
 from exceptions import DataValidationError
@@ -162,3 +164,31 @@ def test_shared_baseline_gives_identical_flags_with_fewer_fits(monkeypatch):
 
     assert shared == separate
     assert (separate_fits, len(fits)) == (26, 21)
+
+
+@pytest.mark.parametrize("content,blocked", [(None, False), (LOCK_MARKER, False), (b"Evaluation in progress\n", True)])
+def test_doctor_reports_a_lock_that_will_refuse_the_next_run(tmp_path, content, blocked):
+    study = tmp_path / "avm_work" / "stage1-study"
+    study.mkdir(parents=True)
+    if content is not None:
+        (study / "study.lock").write_bytes(content)
+
+    assert bool(doctor.check_lock(tmp_path)) is blocked
+
+
+def test_database_held_by_another_program_is_reported_not_crashed(tmp_path):
+    duckdb = pytest.importorskip("duckdb")
+    root = tmp_path / "loan4u_avm_data"
+    root.mkdir()
+    path = root / "held.duckdb"
+    duckdb.connect(str(path)).execute("CREATE TABLE t (price INTEGER)").close()
+    code = "import duckdb,sys,time\nc=duckdb.connect(sys.argv[1])\nprint('held',flush=True)\ntime.sleep(120)"
+    holder = subprocess.Popen([sys.executable, "-c", code, str(path)], stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        with pytest.raises(DataValidationError, match="열 수 없습니다"):
+            table_sources.table_columns(path, "duckdb", "t")
+        assert any("읽기 실패 held.duckdb" in line for line in doctor.check_data(str(root))[0])
+    finally:
+        holder.kill()
+        holder.wait(timeout=30)
