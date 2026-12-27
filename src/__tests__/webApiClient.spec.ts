@@ -131,4 +131,29 @@ describe('webApiClient (Day 9 - Task 4: 프론트엔드 토큰 영속화 & 자�
     const result = await login('a@example.com', 'pw');
     expect(result.success).toBe(true);
   });
+
+  it('동시에 받은 401 은 갱신을 한 번만 보내고 로그아웃하지 않는다', async () => {
+    let valid = 'refresh-1';
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      if (url === '/api/auth/refresh') {
+        if (JSON.parse(String(init.body)).refreshToken !== valid)
+          return fakeResponse(401, { success: false });
+        valid = 'refresh-2';
+        return fakeResponse(200, { success: true, data: { token: 'fresh', refreshToken: valid } });
+      }
+      const sent = (init.headers as Record<string, string>).Authorization;
+      return sent === 'Bearer fresh'
+        ? fakeResponse(200, { success: true, data: {} })
+        : fakeResponse(401, { success: false });
+    });
+    const forced = vi.fn();
+    onForcedLogout(forced);
+    setAuthToken('expired');
+    setRefreshTokenValue('refresh-1');
+
+    const results = await Promise.all([getUserProfile('a'), getUserProfile('b')]);
+
+    expect(results.map((r) => r.success)).toEqual([true, true]);
+    expect(forced).not.toHaveBeenCalled();
+  });
 });

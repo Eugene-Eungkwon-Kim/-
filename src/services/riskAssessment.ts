@@ -44,7 +44,7 @@ export async function assessRisk(input: RiskAssessmentInput) {
 
   const systemRiskScore = 25;
 
-  const savingsRate = input.savingsRate || 15;
+  const savingsRate = input.savingsRate ?? 15;
   const behavioralRiskScore = savingsRate < 10 ? 60 : savingsRate < 20 ? 40 : 20;
 
   const overallRiskScore = Math.round(

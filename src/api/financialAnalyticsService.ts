@@ -87,6 +87,12 @@ export async function runRiskAssessment(
       employmentStability: toEmploymentStability(profile.employment.status),
     });
 
+    const cashFlow = await analyzeFinancials({
+      userId,
+      monthlyIncome: income,
+      monthlyExpenses: profile.financialSnapshot.monthlyExpenses ?? undefined,
+      totalDebt: debt,
+    });
     const debtToIncomeRatio = income > 0 ? debt / (income * 12) : 0;
     const assetToDebtRatio = debt > 0 ? assets / debt : 0;
     const financialHealthScore = Math.max(0, Math.min(100, 100 - result.riskScore));
@@ -99,7 +105,7 @@ export async function runRiskAssessment(
       healthGrade: profile.creditProfile.grade ?? 'C',
       debtToIncomeRatio,
       assetToDebtRatio,
-      monthlySurplus: income,
+      monthlySurplus: cashFlow.currentStatus.monthlySurplus,
       riskScore: result.riskScore,
       riskLevel: result.overallRiskLevel,
       probabilityOfDefault: result.probabilityOfDefault,

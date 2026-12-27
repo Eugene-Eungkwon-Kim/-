@@ -143,7 +143,10 @@ export class LoanRepository {
     try {
       await client.query('BEGIN');
 
-      const rowResult = await client.query('SELECT * FROM loans WHERE id = $1', [loanId]);
+      // 행을 잠가야 동시에 들어온 상환이 같은 잔액에서 출발하지 않는다
+      const rowResult = await client.query('SELECT * FROM loans WHERE id = $1 FOR UPDATE', [
+        loanId,
+      ]);
       const row = rowResult.rows[0] as LoanRow | undefined;
       if (!row) throw new LoanNotFoundError(loanId);
 
@@ -156,9 +159,6 @@ export class LoanRepository {
       if (input.principal > row.current_balance) {
         throw new OverpaymentError(loanId, input.principal, row.current_balance);
       }
-
-      const newBalance = row.current_balance - input.principal;
-      const isPaidOff = newBalance === 0;
 
       await client.query(
         'INSERT INTO loan_payments (id, loan_id, payment_date, principal, interest, fees, status) VALUES ($1, $2, $3, $4, $5, $6, $7)',
@@ -173,28 +173,10 @@ export class LoanRepository {
         ],
       );
 
-      await client.query(
-        `UPDATE loans SET
-          current_balance = $1,
-          total_paid = total_paid + $2,
-          total_interest_paid = total_interest_paid + $3,
-          next_payment_date = $4,
-          status = $5,
-          closed_at = $6,
-          updated_at = CURRENT_TIMESTAMP
-        WHERE id = $7`,
-        [
-          newBalance,
-          input.principal + input.interest + fees,
-          input.interest,
-          isPaidOff ? null : addMonths(input.paymentDate, 1),
-          isPaidOff ? 'closed' : row.status,
-          isPaidOff ? new Date().toISOString() : null,
-          loanId,
-        ],
-      );
-
-      await this.recordHistory(loanId, 'PAYMENT', row.current_balance, newBalance, client);
+      // 실패·대기 상환은 기록만 남긴다
+      if ((input.status ?? 'completed') === 'completed') {
+        await this.applyPayment(client, row, input);
+      }
 
       await client.query('COMMIT');
     } catch (error) {
@@ -205,6 +187,38 @@ export class LoanRepository {
     }
 
     return this.getLoanOrThrow(loanId);
+  }
+
+  private async applyPayment(
+    client: PoolClient,
+    row: LoanRow,
+    input: RecordPaymentInput,
+  ): Promise<void> {
+    const newBalance = row.current_balance - input.principal;
+    const isPaidOff = newBalance === 0;
+
+    await client.query(
+      `UPDATE loans SET
+        current_balance = $1,
+        total_paid = total_paid + $2,
+        total_interest_paid = total_interest_paid + $3,
+        next_payment_date = $4,
+        status = $5,
+        closed_at = $6,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = $7`,
+      [
+        newBalance,
+        input.principal + input.interest + (input.fees ?? 0),
+        input.interest,
+        isPaidOff ? null : addMonths(input.paymentDate, 1),
+        isPaidOff ? 'closed' : row.status,
+        isPaidOff ? new Date().toISOString() : null,
+        row.id,
+      ],
+    );
+
+    await this.recordHistory(row.id, 'PAYMENT', row.current_balance, newBalance, client);
   }
 
   async updateLoanStatus(loanId: string, status: LoanStatus): Promise<LoanRecord> {

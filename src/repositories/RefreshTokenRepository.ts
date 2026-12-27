@@ -52,6 +52,19 @@ export class RefreshTokenRepository {
     return { userId: row.user_id };
   }
 
+  /** 유효한 토큰을 한 문장으로 취소하며 가져간다. 동시에 보내도 한 요청만 성공한다. */
+  async consume(token: string): Promise<VerifiedRefreshToken | null> {
+    const result = await this.pool.query(
+      `UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP
+       WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at >= $2
+       RETURNING user_id`,
+      [hashToken(token), new Date().toISOString()],
+    );
+
+    const row = result.rows[0] as { user_id: string } | undefined;
+    return row ? { userId: row.user_id } : null;
+  }
+
   /**
    * 취소된 토큰의 소유자를 함께 돌려준다 — 로그아웃 시 그 사용자의 SSE 스트림을
    * 끊어야 하는데, verify를 따로 부르면 왕복이 늘고 그 사이에 상태가 바뀔 수 있다.
