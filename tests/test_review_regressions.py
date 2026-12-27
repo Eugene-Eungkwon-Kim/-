@@ -1,17 +1,21 @@
 """검토에서 재현한 결함의 회귀 테스트. 앞의 네 건은 사용자가 파일을 잃는 경우다."""
 
+import errno
 import json
 import os
+import shutil
 import subprocess
 import sys
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
 import cleanup
-from helpers import TempTreeTestCase, write
+from helpers import TempTreeTestCase, make_mp4, write
 from phonesort import adb
+from phonesort.dates import video_date
 from phonesort.journal import JOURNAL_NAME, Journal
 from phonesort.organizer import Organizer
 
@@ -119,6 +123,59 @@ class AndroidPullTest(TempTreeTestCase):
                    if not any(part.startswith(".") for part in p.relative_to(raw_root).parts)]
         self.assertEqual((pulled, failed, visible), (0, ["/sdcard/DCIM"], []))
         self.assertEqual(len(list(raw_root.rglob("big.mp4"))), 1)
+
+
+@unittest.skipUnless(hasattr(time, "tzset"), "프로세스 시간대를 바꿀 수 있는 OS 에서만")
+class VideoTimeTest(TempTreeTestCase):
+    def setUp(self):
+        super().setUp()
+        self.zone = mock.patch.dict(os.environ, {"TZ": "Asia/Seoul"})
+        self.zone.start()
+        time.tzset()
+        self.addCleanup(time.tzset)
+        self.addCleanup(self.zone.stop)
+
+    def test_mvhd_utc_time_is_shown_as_local_time(self):
+        clip = self.src("clip.mp4", make_mp4(datetime(2023, 12, 31, 20, 0, 0)))
+
+        self.assertEqual(video_date(clip), datetime(2024, 1, 1, 5, 0, 0))
+
+
+class CrossDeviceMoveTest(TempTreeTestCase):
+    """다른 드라이브로 옮기다 디스크가 차는 상황. rename 이 안 되면 복사가 된다."""
+
+    def organize_with(self, copy):
+        cross = OSError(errno.EXDEV, "cross-device")
+        with mock.patch("os.rename", side_effect=cross), mock.patch("shutil.copy2", copy):
+            return Organizer(self.source, self.dest, log=self.quiet).run()
+
+    def test_a_failed_copy_leaves_no_truncated_file_and_keeps_the_source(self):
+        photo = self.src("IMG_1.jpg", b"0123456789", JAN)
+
+        def disk_full(source, target, **_):
+            Path(target).write_bytes(b"0123")
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        stats = self.organize_with(disk_full)
+
+        self.assertEqual((stats.errors, photo.read_bytes()), (1, b"0123456789"))
+        self.assertEqual(contents(self.dest), [])
+
+    def test_a_short_copy_without_an_error_keeps_the_source(self):
+        photo = self.src("IMG_1.jpg", b"0123456789", JAN)
+
+        stats = self.organize_with(lambda source, target, **_: Path(target).write_bytes(b"0123"))
+
+        self.assertEqual((stats.errors, photo.exists()), (1, True))
+        self.assertEqual(contents(self.dest), [])
+
+    def test_a_good_copy_arrives_and_removes_the_source(self):
+        photo = self.src("IMG_1.jpg", b"0123456789", JAN)
+
+        stats = self.organize_with(shutil.copy2)
+
+        self.assertEqual((stats.moved, photo.exists()), (1, False))
+        self.assertEqual(contents(self.dest), [b"0123456789"])
 
 
 class CommandLineTest(TempTreeTestCase):

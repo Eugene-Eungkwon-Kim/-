@@ -1,7 +1,7 @@
 """이름 정리 / 해싱 / 분류 / 날짜 추출 단위 테스트."""
 
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from helpers import TempTreeTestCase, make_mp4, write
@@ -236,11 +236,15 @@ class ExifDateTest(TempTreeTestCase):
         self.assertEqual(file_date(path), datetime(2024, 3, 15, 10, 30, 0))
 
 
+def as_local(utc: datetime) -> datetime:
+    return utc.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+
+
 class VideoDateTest(TempTreeTestCase):
     def test_mvhd_creation_time_is_read(self):
         created = datetime(2023, 7, 4, 18, 45, 30)
         path = self.src("clip.mp4", make_mp4(created))
-        self.assertEqual(video_date(path), created)
+        self.assertEqual(video_date(path), as_local(created))
 
     def test_udta_date_takes_precedence(self):
         path = self.src("clip.mov", make_mp4(datetime(2023, 7, 4, 18, 45, 30),
@@ -261,14 +265,14 @@ class VideoDateTest(TempTreeTestCase):
         created = datetime(2023, 7, 4, 18, 45, 30)
         path = self.src("clip.mov", make_mp4(
             created, decoy_atom=(b"\xa9cmt", "recorded 2000-01-01T00:00:00Z on trip")))
-        self.assertEqual(video_date(path), created)
+        self.assertEqual(video_date(path), as_local(created))
 
     def test_video_date_drives_folder_choice(self):
         """mtime 이 엉뚱해도 컨테이너 촬영일로 분류된다."""
         from phonesort.dates import file_date
         created = datetime(2022, 3, 9, 11, 0, 0)
         path = self.src("clip.mp4", make_mp4(created), mtime=datetime(2026, 1, 1))
-        self.assertEqual(file_date(path), created)
+        self.assertEqual(file_date(path), as_local(created))
 
 
 if __name__ == "__main__":
