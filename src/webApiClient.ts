@@ -39,7 +39,11 @@ export function getStoredUser(): UserProfile | null {
   return raw ? (JSON.parse(raw) as UserProfile) : null;
 }
 
+// 이 탭이 누구의 세션인지. 저장소는 탭끼리 함께 쓰므로 따로 기억한다
+let sessionUserId: string | null = getStoredUser()?.id ?? null;
+
 export function setStoredUser(user: UserProfile | null): void {
+  sessionUserId = user?.id ?? null;
   if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
   else localStorage.removeItem(USER_KEY);
 }
@@ -58,8 +62,21 @@ function clearAuthState(): void {
   setStoredUser(null);
 }
 
+/** 저장소에 이 탭의 것이 아닌 토큰이 있는가 (다른 탭이 갱신했거나 다시 로그인했다) */
+function storedByAnotherTab(): boolean {
+  const stored = localStorage.getItem(REFRESH_TOKEN_KEY);
+  return Boolean(stored) && stored !== refreshTokenValue;
+}
+
 function notifyForcedLogout(): void {
-  clearAuthState();
+  // 다른 탭의 로그인은 지우지 않고 이 탭만 로그아웃한다
+  if (storedByAnotherTab()) {
+    authToken = null;
+    refreshTokenValue = null;
+    sessionUserId = null;
+  } else {
+    clearAuthState();
+  }
   for (const cb of forcedLogoutListeners) cb();
 }
 
@@ -71,10 +88,35 @@ let refreshing: Promise<boolean> | null = null;
 
 /** 동시에 401 을 받은 요청들이 갱신 하나를 함께 기다린다. 토큰은 한 번만 쓸 수 있다. */
 function tryRefresh(): Promise<boolean> {
-  refreshing ??= refreshOnce().finally(() => {
+  refreshing ??= refreshAcrossTabs().finally(() => {
     refreshing = null;
   });
   return refreshing;
+}
+
+/** Web Locks 가 있으면(https·localhost) 탭끼리도 한 번에 하나만 갱신한다 */
+async function refreshAcrossTabs(): Promise<boolean> {
+  const locks = globalThis.navigator?.locks;
+  return locks ? await locks.request('maars.refresh', refreshOrAdopt) : refreshOrAdopt();
+}
+
+/** 같은 사용자가 다른 탭에서 받은 토큰만 이어 쓴다 */
+function adoptStoredTokens(): boolean {
+  const access = localStorage.getItem(ACCESS_TOKEN_KEY);
+  if (!storedByAnotherTab() || !access || (getStoredUser()?.id ?? null) !== sessionUserId) {
+    return false;
+  }
+  authToken = access;
+  refreshTokenValue = localStorage.getItem(REFRESH_TOKEN_KEY);
+  return true;
+}
+
+async function refreshOrAdopt(): Promise<boolean> {
+  if (storedByAnotherTab()) return adoptStoredTokens();
+  if (await refreshOnce()) return true;
+  // 잠금이 없는 환경에서 다른 탭이 먼저 썼을 수 있다. 그쪽이 저장할 때까지 잠깐 기다린다
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  return adoptStoredTokens();
 }
 
 /** /api/auth/refresh를 raw fetch로만 호출한다 — request()를 거치면 401 재귀 위험이 생긴다 */

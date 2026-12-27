@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkBackupDue } from '@api/adminService';
 import { cleanupTestDatabase, initializeTestDatabase } from '@db/__tests__/testDatabase';
 import { BackupManager } from '@repositories/BackupManager';
+import { LoanRepository } from '@repositories/LoanRepository';
 import { buildServer } from '@/server/app';
 
 /** 검토에서 재현한 결함의 회귀 테스트 — 잔액, 토큰, 분석값, 백업 */
@@ -160,6 +161,25 @@ describe('검토 결함 회귀', () => {
       debtToIncomeRatio: 0,
     });
     expect(await surplus()).toBe(100000);
+  });
+
+  it.each([
+    ['완납', "status = 'closed', current_balance = 0, next_payment_date = NULL", 'closed'],
+    ['상환', "current_balance = 500000, next_payment_date = '2026-03-15'", 'active'],
+  ])('연체 판정과 겹친 %s 은 연체로 덮이지 않는다', async (_, change, expected) => {
+    const loan = await openLoan(await signUp());
+    const payer = await pool.connect();
+    await payer.query('BEGIN');
+    await payer.query(`UPDATE loans SET ${change} WHERE id = $1`, [loan.id]);
+
+    const detecting = new LoanRepository(pool).detectDelinquentLoans('2026-03-01');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await payer.query('COMMIT');
+    payer.release();
+    const marked = await detecting;
+
+    const row = (await pool.query('SELECT status FROM loans WHERE id = $1', [loan.id])).rows[0];
+    expect([row.status, marked]).toEqual([expected, []]);
   });
 
   it('실패한 백업은 완료로 치지 않는다', async () => {

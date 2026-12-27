@@ -243,7 +243,8 @@ export class LoanRepository {
       await client.query('BEGIN');
 
       const overdueResult = await client.query(
-        "SELECT * FROM loans WHERE status = 'active' AND next_payment_date < $1 ORDER BY next_payment_date ASC",
+        // 잠근 뒤 조건을 다시 확인하므로, 그사이 상환·완납한 대출은 빠진다
+        "SELECT * FROM loans WHERE status = 'active' AND next_payment_date < $1 ORDER BY next_payment_date ASC FOR UPDATE",
         [asOfDate],
       );
       const overdue = overdueResult.rows as LoanRow[];
