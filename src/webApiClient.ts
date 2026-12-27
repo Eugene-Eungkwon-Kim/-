@@ -2,6 +2,8 @@
  * 브라우저에서 Fastify 서버(src/server)를 호출하는 최소 fetch 클라이언트.
  * 서버가 이미 ServiceResult<T> 형태로 응답하므로 여기서는 파싱만 한다.
  */
+import { withRefreshLease } from './refreshLease';
+
 export type ServiceResult<T> =
   { success: true; data: T } | { success: false; error: { code: string; message: string } };
 
@@ -97,7 +99,9 @@ function tryRefresh(): Promise<boolean> {
 /** Web Locks 가 있으면(https·localhost) 탭끼리도 한 번에 하나만 갱신한다 */
 async function refreshAcrossTabs(): Promise<boolean> {
   const locks = globalThis.navigator?.locks;
-  return locks ? await locks.request('maars.refresh', refreshOrAdopt) : refreshOrAdopt();
+  return locks
+    ? await locks.request('maars.refresh', refreshOrAdopt)
+    : withRefreshLease(refreshOrAdopt);
 }
 
 /** 같은 사용자가 다른 탭에서 받은 토큰만 이어 쓴다 */
@@ -113,25 +117,29 @@ function adoptStoredTokens(): boolean {
 
 async function refreshOrAdopt(): Promise<boolean> {
   if (storedByAnotherTab()) return adoptStoredTokens();
-  if (await refreshOnce()) return true;
-  // 잠금이 없는 환경에서 다른 탭이 먼저 썼을 수 있다. 그쪽이 저장할 때까지 잠깐 기다린다
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  return adoptStoredTokens();
+  return (await refreshOnce()) || adoptStoredTokens();
 }
 
 /** /api/auth/refresh를 raw fetch로만 호출한다 — request()를 거치면 401 재귀 위험이 생긴다 */
 async function refreshOnce(): Promise<boolean> {
-  if (!refreshTokenValue) return false;
+  const sent = refreshTokenValue;
+  if (!sent) return false;
 
   const res = await fetch('/api/auth/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken: refreshTokenValue }),
+    body: JSON.stringify({ refreshToken: sent }),
   });
   if (res.status !== 200) return false;
 
   const body = (await res.json()) as ServiceResult<{ token: string; refreshToken: string }>;
   if (!body.success) return false;
+
+  // 기다리는 동안 로그아웃했거나 다시 로그인했으면 되살리지 않고 새 토큰을 폐기한다
+  if (localStorage.getItem(REFRESH_TOKEN_KEY) !== sent) {
+    await revokeOnServer(body.data.refreshToken);
+    return false;
+  }
 
   setAuthToken(body.data.token);
   setRefreshTokenValue(body.data.refreshToken);
@@ -203,14 +211,16 @@ export function login(email: string, password: string) {
   });
 }
 
+async function revokeOnServer(refreshToken: string): Promise<void> {
+  await fetch('/api/auth/logout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken }),
+  }).catch(() => undefined); // 서버 호출이 실패해도 클라이언트 로그아웃은 항상 진행한다
+}
+
 export async function logout(): Promise<void> {
-  if (refreshTokenValue) {
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken: refreshTokenValue }),
-    }).catch(() => undefined); // 서버 호출이 실패해도 클라이언트 로그아웃은 항상 진행한다
-  }
+  if (refreshTokenValue) await revokeOnServer(refreshTokenValue);
   clearAuthState();
 }
 
