@@ -115,3 +115,8 @@ def read_columns(path: Path, fmt: str, table: str, columns: Sequence[str] | None
     sql = f"SELECT {select} FROM {quote_ident(table)}" + (f" LIMIT {int(limit)}" if limit is not None else "")
     names, rows = _fetch(path, fmt, sql)
     return pd.DataFrame(rows, columns=names, dtype="string")
+
+
+def query_rows(path: Path, fmt: str, sql: str) -> list[tuple]:
+    """읽기 전용 질의의 행만 돌려준다. 식별자는 호출자가 quote_ident 로 감싼다."""
+    return _fetch(path, fmt, sql)[1]
