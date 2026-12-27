@@ -24,7 +24,7 @@ from test_real_data_holdout import fixture, frame
 @pytest.fixture(autouse=True)
 def _light_pipeline(monkeypatch):
     for name in ("audit_correlations", "audit_feature_dependence", "audit_split_gap"):
-        monkeypatch.setattr(ev, name, lambda *_: [])
+        monkeypatch.setattr(ev, name, lambda *_, **__: [])
     monkeypatch.setattr(ev, "model_registry", lambda: {"dummy": DummyRegressor()})
 
 

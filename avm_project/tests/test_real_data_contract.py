@@ -40,7 +40,7 @@ def _frame(count: int = 80) -> pd.DataFrame:
 def audits_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     """감사 자체는 test_leakage_audit_*가 검증한다. 여기서는 통과 후 경로만 본다."""
     for name in ("audit_correlations", "audit_feature_dependence", "audit_split_gap"):
-        monkeypatch.setattr(evaluation, name, lambda *_: [])
+        monkeypatch.setattr(evaluation, name, lambda *_, **__: [])
 
 
 def _write_manifest(directory: Path, frame: pd.DataFrame, table: str = "synthetic-only") -> Path:

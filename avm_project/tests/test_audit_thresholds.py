@@ -27,7 +27,7 @@ def _frame(count: int = 120) -> pd.DataFrame:
 @pytest.fixture
 def quiet_audits(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("audit_correlations", "audit_feature_dependence", "audit_split_gap"):
-        monkeypatch.setattr(evaluation, name, lambda *_: [])
+        monkeypatch.setattr(evaluation, name, lambda *_, **__: [])
 
 
 def test_group_overlap_override_remains_development_only_and_provisional(quiet_audits: None) -> None:

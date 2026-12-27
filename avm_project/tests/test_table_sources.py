@@ -168,7 +168,7 @@ def test_database_table_flows_into_evaluation(tmp_path: Path, monkeypatch: pytes
         "columns": {col: col for col in frame.columns},
         "dtypes": {"price": "numeric", "a": "numeric", "b": "numeric", "when": "datetime"}}]}), encoding="utf-8")
     for name in ("audit_correlations", "audit_feature_dependence", "audit_split_gap"):
-        monkeypatch.setattr(evaluation, name, lambda *_: [])
+        monkeypatch.setattr(evaluation, name, lambda *_, **__: [])
     monkeypatch.setattr(evaluation, "model_registry", lambda: {"baseline": DummyRegressor()})
     before = path.read_bytes()
     kw = dict(manifest=manifest, table="trades", features=["a", "b"], study_dir=tmp_path / "study")

@@ -26,7 +26,7 @@ def frame():
 @pytest.fixture
 def fast(monkeypatch):
     for name in ("audit_correlations", "audit_feature_dependence", "audit_split_gap"):
-        monkeypatch.setattr(ev, name, lambda *_: [])
+        monkeypatch.setattr(ev, name, lambda *_, **__: [])
     # Keep group audit real. The production registry itself is tested in CLI tests.
     monkeypatch.setattr(ev, "model_registry", lambda: {"dummy": DummyRegressor()})
 
