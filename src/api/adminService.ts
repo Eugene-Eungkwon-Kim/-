@@ -45,7 +45,8 @@ export async function checkBackupDue(
 ): Promise<ServiceResult<boolean>> {
   return toServiceResultAsync(async () => {
     const backups = await new BackupManager(pool, backupDir).listBackups();
-    const lastBackupAt = backups.length > 0 ? backups[0].createdAt : null;
+    // 실패한 기록이 있다고 백업을 건너뛰면 안 된다
+    const lastBackupAt = backups.find((b) => b.status === 'completed')?.createdAt ?? null;
     return shouldRunBackup(lastBackupAt, now, intervalHours);
   });
 }

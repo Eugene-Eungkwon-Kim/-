@@ -20,7 +20,7 @@ import {
   issueRefreshToken,
   revokeRefreshToken,
   verifyCredentials,
-  verifyRefreshToken,
+  consumeRefreshToken,
 } from '../api/authService';
 import {
   type CreditSimulationRequest,
@@ -443,15 +443,13 @@ export async function buildServer(
 
   app.post('/api/auth/refresh', async (request, reply) => {
     const { refreshToken } = request.body as { refreshToken: string };
-    const verified = await verifyRefreshToken(pool, refreshToken);
+    // 회전(rotation): 확인과 무효화를 한 번에 해 같은 토큰이 두 번 쓰이지 않게 한다
+    const verified = await consumeRefreshToken(pool, refreshToken);
     if (!verified.success) {
       respond(reply, verified);
       return;
     }
 
-    // 회전(rotation): 제시된 리프레시 토큰은 즉시 무효화하고 새 토큰을 발급한다.
-    // 탈취된 리프레시 토큰이 갱신 이후에도 재사용될 여지를 없앤다.
-    await revokeRefreshToken(pool, refreshToken);
     const rotated = await issueRefreshToken(pool, verified.data.userId);
     if (!rotated.success) {
       respond(reply, rotated);

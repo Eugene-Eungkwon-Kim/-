@@ -67,8 +67,18 @@ function authHeaders(): Record<string, string> {
   return authToken ? { Authorization: `Bearer ${authToken}` } : {};
 }
 
+let refreshing: Promise<boolean> | null = null;
+
+/** 동시에 401 을 받은 요청들이 갱신 하나를 함께 기다린다. 토큰은 한 번만 쓸 수 있다. */
+function tryRefresh(): Promise<boolean> {
+  refreshing ??= refreshOnce().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
 /** /api/auth/refresh를 raw fetch로만 호출한다 — request()를 거치면 401 재귀 위험이 생긴다 */
-async function tryRefresh(): Promise<boolean> {
+async function refreshOnce(): Promise<boolean> {
   if (!refreshTokenValue) return false;
 
   const res = await fetch('/api/auth/refresh', {
@@ -102,7 +112,7 @@ async function request<T>(url: string, init: RequestInit): Promise<ServiceResult
       });
       return retryRes.json() as Promise<ServiceResult<T>>;
     }
-    notifyForcedLogout();
+    if (authToken) notifyForcedLogout();
   }
 
   return res.json() as Promise<ServiceResult<T>>;

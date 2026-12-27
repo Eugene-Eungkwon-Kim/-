@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, useCallback } from 'react';
 import NotificationBell from './components/NotificationBell';
 import { useNotificationStream } from './hooks/useNotificationStream';
 import {
@@ -52,6 +52,16 @@ export default function App() {
     markRead,
   } = useNotificationStream(user?.id ?? null);
 
+  // 다음 계정에 이전 사용자의 값이 보이지 않게 모두 비운다
+  const clearUserData = useCallback(() => {
+    setUser(null);
+    setPortfolio([]);
+    setSummary(null);
+    setTransactions([]);
+    setLoanError(null);
+    setTxnError(null);
+  }, []);
+
   // Day 9 - Task 4 (δ=1090): 새로고침 시 로그인 상태를 복원하고, 액세스+리프레시
   // 토큰이 모두 만료/무효화되어 webApiClient가 강제 로그아웃을 통지하면 화면에도 반영한다.
   useEffect(() => {
@@ -59,13 +69,11 @@ export default function App() {
     if (stored) setUser(stored);
 
     const unsubscribe = onForcedLogout(() => {
-      setUser(null);
-      setPortfolio([]);
-      setSummary(null);
+      clearUserData();
       setAuthError('세션이 만료되어 로그아웃되었습니다. 다시 로그인해주세요.');
     });
     return unsubscribe;
-  }, []);
+  }, [clearUserData]);
 
   function handleLoggedIn(token: string, refreshToken: string, profile: UserProfile) {
     setAuthToken(token);
@@ -109,9 +117,7 @@ export default function App() {
 
   async function handleLogout() {
     await logout();
-    setUser(null);
-    setPortfolio([]);
-    setSummary(null);
+    clearUserData();
   }
 
   async function refreshPortfolio(userId: string) {
