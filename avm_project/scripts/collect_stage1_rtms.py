@@ -210,8 +210,19 @@ def main(argv: Optional[Sequence[str]] = None, fetch: Optional[Fetch] = None) ->
     for kind, units in failed.items():
         if units:
             print(f"{kind} 오류로 건너뜀 {len(units)}단위: {', '.join(units[:6])} (다시 실행하면 이어받음)")
-    if count:
-        print("다음 명령:\n" + next_command(root, args.sgg))
+    return _finish(root, args.sgg, count, failed)
+
+
+def _finish(root: Path, sgg_codes: Sequence[str], count: int, failed: dict[str, list[str]]) -> int:
+    # 평가를 시작한 뒤 데이터가 바뀌면 같은 연구를 이어갈 수 없으므로, 빠진 단위가 있으면 평가를 권하지 않는다.
+    missing = any(failed.values())
+    if missing:
+        print("빠진 단위가 있습니다. 평가하지 말고 같은 수집 명령을 다시 실행하세요")
+    elif count:
+        print("다음 명령:\n" + next_command(root, sgg_codes))
+    elif not failed["schema"]:
+        print("거래가 0건입니다. 시군구·기간 또는 API 응답 구조를 확인하세요")
+        return EXIT_SCHEMA
     return EXIT_SCHEMA if failed["schema"] else EXIT_OK
 
 
