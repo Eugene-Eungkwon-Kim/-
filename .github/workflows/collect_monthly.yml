@@ -60,21 +60,22 @@ jobs:
           echo "대상 기간: ${Y}-${M}"
 
       - name: Check secret is registered
-        id: check_secret
+        env:
+          KEY: ${{ secrets.DATAGOVKR_DECODING_KEY }}
         run: |
-          if [ -z "${{ secrets.DATAGOVKR_DECODING_KEY }}" ]; then
-            echo "❌ DATAGOVKR_DECODING_KEY 시크릿이 등록되지 않아 수집을 건너뜁니다."
-            echo "has_secret=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_secret=true" >> "$GITHUB_OUTPUT"
+          if [ -z "$KEY" ]; then
+            echo "::error::DATAGOVKR_DECODING_KEY 시크릿이 없어 수집하지 못했습니다."
+            echo "**수집 실패: 시크릿 미등록 — 수집을 실행하지 않았습니다.**" >> "$GITHUB_STEP_SUMMARY"
+            exit 2
           fi
 
       - name: Collect all 4 property types and export Excel
-        if: steps.check_secret.outputs.has_secret == 'true'
         env:
           DATAGOVKR_DECODING_KEY: ${{ secrets.DATAGOVKR_DECODING_KEY }}
-        continue-on-error: true
+        # 인증(2)·스키마(3) 종료 코드가 tee 에 가려지면 실패가 성공으로 보인다.
+        # 일시적 오류는 스크립트가 재시도하고 0 으로 끝낸다.
         run: |
+          set -o pipefail
           python scripts/collect_all_transactions.py \
             --sgg ${{ github.event.inputs.sgg || '11680' }} \
             --year ${{ steps.period.outputs.year }} \
@@ -92,7 +93,7 @@ jobs:
             cat collect_summary.log >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "시크릿 미등록으로 수집을 건너뛰었습니다." >> "$GITHUB_STEP_SUMMARY"
+            echo "수집이 실행되지 않았습니다. 실패한 단계를 확인하세요." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload DB and Excel
