@@ -97,10 +97,6 @@ if 'floor' in df.columns:
         df['total_floor'] = df['floor'] + np.random.randint(0, 10, len(df))
         print("  + total_floor: floor + random")
 
-if 'area_sqm' in df.columns and 'market_price' in df.columns:
-    if 'price_per_sqm' not in df.columns:
-        df['price_per_sqm'] = df['market_price'] / (df['area_sqm'] + 1)
-        print("  + price_per_sqm: market_price / area_sqm")
 
 if 'year_built' in df.columns:
     if 'age_years' not in df.columns:

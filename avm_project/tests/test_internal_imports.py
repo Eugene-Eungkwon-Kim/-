@@ -68,3 +68,17 @@ def test_saved_feature_schema_is_what_the_server_loads(tmp_path, monkeypatch):
 
     assert feature_schema.load_schema() == {"features": ["area_sqm", "floor"], "target": "market_price"}
     assert feature_schema.TARGET not in feature_schema.SERVING_FEATURES
+
+
+def test_values_computed_from_the_sale_price_are_not_features():
+    derived = {"final_sale_price", "price_per_sqm", "debt_to_price_ratio", "price_variance"}
+
+    assert not derived & set(feature_schema.SERVING_FEATURES)
+    assert derived <= set(feature_schema.EXCLUDED_COLUMNS)
+
+
+def test_no_script_builds_a_feature_by_dividing_the_target():
+    offenders = [path.name for path in (ROOT / "scripts").rglob("*.py")
+                 if "= df['market_price'] / (df['area_sqm']" in path.read_text(encoding="utf-8-sig")]
+
+    assert offenders == []

@@ -12,12 +12,12 @@ TARGET = "market_price"
 SERVING_FEATURES = [
     "area_sqm", "year_built", "floor", "total_floor", "rooms", "bathrooms", "parking", "original_price",
     "appraised_price", "outstanding_debt", "transaction_count_1y", "ltv", "loan_term_months", "days_on_market",
-    "appraisal_rounds", "age_years", "price_per_sqm", "debt_to_price_ratio", "price_variance",
+    "appraisal_rounds", "age_years",
 ]
 
-# final_sale_price 와 numeric_* 는 타깃이 섞여 있어 누수다.
+# final_sale_price 와 numeric_*, 그리고 매각가로 계산한 파생값은 타깃이 섞여 있어 누수다.
 EXCLUDED_COLUMNS = [
-    "property_id", "final_sale_price", "numeric_mean", "numeric_std", "numeric_max", "numeric_min",
+    "property_id", "final_sale_price", "price_per_sqm", "debt_to_price_ratio", "price_variance", "numeric_mean", "numeric_std", "numeric_max", "numeric_min",
     "property_type", "region", "district", "condition", TARGET,
 ]
 
