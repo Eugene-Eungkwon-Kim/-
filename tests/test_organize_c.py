@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import json
 import os
 import time
@@ -430,3 +431,62 @@ def test_last_copy_survives_when_original_is_deleted_too(pc: Pc) -> None:
     pc.edit({"a.zip": "삭제"})
     assert pc.apply() == 3
     assert copy.read_bytes() == b"same"
+
+
+# ── 대조 (읽기 전용) ─────────────────────────────────────────────────────────
+
+def _snapshot(pc: Pc) -> dict[str, tuple[bytes, float]]:
+    root = pc.drive.parent
+    return {str(p.relative_to(root)): (p.read_bytes(), p.stat().st_mtime) for p in root.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("old_log", [False, True])
+@pytest.mark.parametrize("damage", ["none", "file", "member", "item", "grown"])
+def test_check_finds_damage_and_changes_nothing(pc: Pc, old_log: bool, damage: str,
+                                                capsys: pytest.CaptureFixture[str]) -> None:
+    folder = _moved_folder(pc)
+    if old_log:
+        _drop_hashes(pc)
+    if damage == "file":
+        pc.moved("보관", "Users/me/Downloads/one.zip").unlink()
+    elif damage == "member":
+        (folder / "sub" / "b.docx").unlink()
+    elif damage == "item":
+        oc.shutil.rmtree(folder)
+    elif damage == "grown":
+        (folder / "sub" / "b.docx").write_bytes(b"longer" * 50)
+    before = _snapshot(pc)
+    capsys.readouterr()
+    assert oc.main(["check", str(pc.out)]) == (0 if damage == "none" else 3)
+    assert ("[문제]" in capsys.readouterr().out) == (damage != "none")
+    assert _snapshot(pc) == before
+
+
+def test_check_same_size_damage_needs_a_hash(pc: Pc, tmp_path: Path) -> None:
+    damaged = _moved_folder(pc) / "sub" / "b.docx"
+    good = hashlib.sha256(damaged.read_bytes()).hexdigest()
+    damaged.write_bytes(b"X" + b"b" * 49)
+    assert oc.main(["check", str(pc.out)]) == 3
+    _drop_hashes(pc)
+    assert oc.main(["check", str(pc.out)]) == 0, "예전 기록만으로는 크기가 같은 손상을 알 수 없다"
+    listing = tmp_path / "백업목록.csv"
+    with open(listing, "w", encoding="utf-8-sig", newline="") as fh:
+        csv.writer(fh).writerows([["구분", "D: 위치", "크기", "sha256", "E: 원본"], ["문서", "", 50, good, str(damaged)]])
+    assert oc.main(["check", str(pc.out), "--list", str(listing)]) == 3
+    damaged.write_bytes(b"b" * 50)
+    assert oc.main(["check", str(pc.out), "--list", str(listing)]) == 0
+
+
+def test_check_refuses_when_offline_or_list_is_wrong(pc: Pc, tmp_path: Path) -> None:
+    _moved_folder(pc)
+    listing = tmp_path / "목록.csv"
+    listing.write_text("a,b\n1,2\n", encoding="utf-8")
+    assert oc.main(["check", str(pc.out), "--list", str(listing)]) == 1
+    pc.dest.rename(pc.dest.with_name("분리됨"))
+    assert oc.main(["check", str(pc.out)]) == 1
+
+
+def test_check_skips_items_already_restored(pc: Pc) -> None:
+    _moved_folder(pc)
+    assert _restore(pc) == 0
+    assert oc.main(["check", str(pc.out)]) == 0
