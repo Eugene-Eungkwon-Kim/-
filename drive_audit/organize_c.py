@@ -7,7 +7,8 @@
   python organize_c.py plan --keep AI_Workspace     # 1) 계획만 작성
   (plan.csv 를 열어 '작업' 열을 확인·수정)
   python organize_c.py apply <계획 폴더>             # 2) 실행
-  python organize_c.py restore <계획 폴더>           # 3) 이동한 것을 되돌리기
+  python organize_c.py check <계획 폴더>             # 3) 옮긴 것이 온전한지 대조 (읽기 전용)
+  python organize_c.py restore <계획 폴더>           # 4) 이동한 것을 되돌리기
 
 표준 라이브러리만 쓰므로 이 파일 하나만 내려받아 실행해도 된다.
 """
@@ -230,8 +231,8 @@ def _inspect_entry(entry: os.DirEntry, keep: frozenset[str], info: UnitInfo, sta
         _add_file(entry.stat(follow_symlinks=False), info)
 
 
-def hash_file(path: str) -> str:
-    digest = hashlib.blake2b(digest_size=20)
+def hash_file(path: str, algorithm: str = "") -> str:
+    digest = hashlib.new(algorithm) if algorithm else hashlib.blake2b(digest_size=20)
     with open(path, "rb") as fh:
         while chunk := fh.read(CHUNK_BYTES):
             digest.update(chunk)
@@ -844,20 +845,95 @@ def _restore_all(records: list[MoveRecord], log_path: Path) -> tuple[int, int]:
     return failed, unverified
 
 
-def run_restore(args: argparse.Namespace) -> int:
-    log_path = Path(args.plan_dir).resolve() / LOG_NAME
+def open_records(plan_dir: Path) -> tuple[list[MoveRecord], int] | None:
+    """아직 옮긴 곳에 있어야 할 이동 기록. 기록이 없거나 드라이브가 끊겼으면 알리고 None."""
+    log_path = plan_dir / LOG_NAME
     if not log_path.is_file():
         print(f"오류: 실행 기록이 없습니다: {log_path}", file=sys.stderr)
-        return 1
+        return None
     records, broken = read_records(log_path)
     records = [r for r in records if r.pending()]
     offline = sorted({str(r.drive) for r in records if not r.drive.is_dir()})
     if offline:
         print(f"오류: {', '.join(offline)} 를 찾을 수 없습니다 (외장하드 연결과 드라이브 문자를 확인하세요). "
               "바뀐 것은 없습니다.", file=sys.stderr)
-        return 1
+        return None
     if broken:
         print(f"[경고] 실행 기록에 읽을 수 없는 줄이 {broken}개 있습니다 (정전 등으로 잘림). 읽을 수 있는 기록만으로 진행합니다.")
+    return records, broken
+
+
+def _file_problem(path: str, digest: str, algorithm: str = "") -> str | None:
+    if not os.path.isfile(_long(Path(path))):
+        return f"사라짐: {path}"
+    try:
+        return None if hash_file(_long(Path(path)), algorithm) == digest.lower() else f"내용이 달라짐: {path}"
+    except OSError as exc:
+        return f"읽을 수 없음: {path} ({exc})"
+
+
+def check_record(record: MoveRecord, planned: dict[str, tuple[int, int]]) -> list[str]:
+    """해시가 있으면 내용까지, 없으면 계획에 적힌 파일 수와 크기만 대조한다."""
+    if record.hashes:
+        found = (_file_problem(_join(record.target, rel), digest) for rel, digest in sorted(record.hashes.items()))
+        return [problem for problem in found if problem]
+    target = Path(record.target)
+    if not os.path.lexists(_long(target)):
+        return [f"사라짐: {target}"]
+    info = inspect(target)
+    if "error" in info.flags:
+        return [f"읽을 수 없는 항목이 있음: {target}"]
+    if record.source not in planned:
+        return [f"계획에 크기가 없어 대조하지 못함: {target}"]
+    size, files = planned[record.source]
+    if (info.size, info.files) != (size, files):
+        return [f"옮길 때와 다름: {target} (파일 {files:,}개 {size:,}바이트 → {info.files:,}개 {info.size:,}바이트)"]
+    return []
+
+
+def check_list(path: Path) -> tuple[int, list[str]]:
+    """'sha256' 열과 '...위치' · '...원본' 열이 있는 백업 목록의 파일을 내용까지 대조한다."""
+    with open(path, encoding="utf-8-sig", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    columns = [c for c in (rows[0] if rows else {}) if c and c.endswith(("위치", "원본"))]
+    if not columns or "sha256" not in rows[0]:
+        raise ValueError("'sha256' 열과 '위치' 또는 '원본' 열이 필요합니다")
+    pairs = [(row[column], row["sha256"] or "") for row in rows for column in columns if row[column]]
+    return len(pairs), [problem for file, digest in pairs if (problem := _file_problem(file, digest, "sha256"))]
+
+
+def run_check(args: argparse.Namespace) -> int:
+    plan_dir = Path(args.plan_dir).resolve()
+    opened = open_records(plan_dir)
+    if opened is None:
+        return 1
+    records, broken = opened
+    try:
+        rows = json.loads((plan_dir / "plan.json").read_text(encoding="utf-8"))["rows"]
+        lists = [(path, *check_list(Path(path))) for path in args.list]
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"오류: 계획이나 목록을 읽을 수 없습니다: {exc}", file=sys.stderr)
+        return 1
+    planned = {r["path"]: (r["size"], r["files"]) for r in rows}
+    problems = [problem for record in records for problem in check_record(record, planned)]
+    by_hash = sum(bool(r.hashes) for r in records)
+    print(f"옮긴 항목 {len(records):,}개 대조: 내용까지 {by_hash:,}개, 파일 수·크기만 {len(records) - by_hash:,}개")
+    for path, count, found in lists:
+        print(f"목록 {path}: 파일 {count:,}개를 내용까지 대조, 문제 {len(found):,}개")
+        problems += found
+    for problem in problems:
+        print(f"  [문제] {problem}")
+    print(f"끝: 문제 {len(problems):,}개 (읽기만 했으며 바뀐 것은 없습니다)")
+    return 3 if problems or broken else 0
+
+
+def run_restore(args: argparse.Namespace) -> int:
+    plan_dir = Path(args.plan_dir).resolve()
+    opened = open_records(plan_dir)
+    if opened is None:
+        return 1
+    records, broken = opened
+    log_path = plan_dir / LOG_NAME
     print(f"되돌릴 항목 {len(records):,}개 (삭제한 파일은 되돌릴 수 없습니다)")
     if not confirmed(args):
         return 0
@@ -889,6 +965,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         command.add_argument("plan_dir", help="plan 이 만든 폴더")
         command.add_argument("--yes", action="store_true", help="확인 질문 없이 진행")
         command.set_defaults(run=run)
+    check = sub.add_parser("check", help="옮긴 것이 온전한지 대조한다 (읽기 전용)")
+    check.add_argument("plan_dir", help="plan 이 만든 폴더")
+    check.add_argument("--list", action="append", default=[], metavar="CSV",
+                       help="sha256 이 적힌 백업 목록도 함께 대조 (여러 번 지정 가능)")
+    check.set_defaults(run=run_check)
     return parser.parse_args(argv)
 
 

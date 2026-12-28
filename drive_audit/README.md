@@ -57,7 +57,8 @@ python drive_audit\find_duplicates.py C:\ D:\ E:\
 python drive_audit\organize_c.py plan --keep AI_Workspace   # 1) 계획만 작성 (읽기 전용)
 # plan.csv 의 '작업' 열을 확인·수정: 삭제 / 이동 / 검토 / 유지
 python drive_audit\organize_c.py apply <계획 폴더>           # 2) 실행 ('실행' 입력해야 진행)
-python drive_audit\organize_c.py restore <계획 폴더>         # 3) 이동한 것을 원래 자리로
+python drive_audit\organize_c.py check <계획 폴더>           # 3) 옮긴 것이 온전한지 대조 (읽기 전용)
+python drive_audit\organize_c.py restore <계획 폴더>         # 4) 이동한 것을 원래 자리로
 ```
 
 | 작업 | 대상 |
@@ -75,7 +76,9 @@ python drive_audit\organize_c.py restore <계획 폴더>         # 3) 이동한 
 - 이동할 때 파일별 해시를 `실행기록.jsonl` 에 남긴다. `restore` 는 이 값과 대조해 온전한 파일만 되돌리고,
   사라지거나 달라진 파일은 이름을 알리며 E: 쪽은 그대로 둔다. 문제를 해결한 뒤 다시 실행하면 이어서 되돌린다.
 - 해시를 남기지 않던 예전 버전으로 옮긴 것은 되돌리되, 폴더 속 누락이나 손상은 확인할 수 없어 경고하고 `3` 으로 끝난다.
-- E: 가 연결되지 않았으면 `restore` 는 아무것도 바꾸지 않고 `1` 로 끝난다.
+- `check` 는 해시 기록이 있으면 내용까지, 없으면 파일 수와 크기만 대조한다. 크기가 같은 손상은 해시가 있어야 찾는다.
+  `sha256` 열과 `위치`·`원본` 열이 있는 백업 목록이 있으면 `--list 백업목록.csv` 로 그 파일들도 내용까지 대조한다.
+- E: 가 연결되지 않았으면 `check` 와 `restore` 는 아무것도 바꾸지 않고 `1` 로 끝난다.
 - 옮긴 뒤에는 E: 에 있는 것이 **유일한 사본**이다. 외장하드라면 중요한 백업은 다른 곳에도 둔다.
 
 옵션: `--days`(기본 90) · `--temp-days`(기본 7) · `--dest`(기본 `E:\`) · `--keep 이름`(반복 가능) · `--out 폴더`
