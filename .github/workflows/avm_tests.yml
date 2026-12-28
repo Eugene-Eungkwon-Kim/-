@@ -15,9 +15,10 @@ on:
       - ".github/workflows/avm_tests.yml"
   workflow_dispatch:
 
+# 기본 브랜치의 실행은 취소하지 않는다. 실행마다 다른 그룹이라 대기 중인 실행도 밀려나지 않는다.
 concurrency:
-  group: avm-tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: avm-tests-${{ github.ref_name == github.event.repository.default_branch && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref_name != github.event.repository.default_branch }}
 
 jobs:
   test:
