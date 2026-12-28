@@ -927,6 +927,77 @@ def run_check(args: argparse.Namespace) -> int:
     return 3 if problems or broken else 0
 
 
+def read_db_log(path: Path) -> tuple[dict[str, tuple[int, str]], int]:
+    """move_codex_db.py 기록에서 ({지금 있어야 할 파일: (크기, sha256)}, 읽을 수 없는 줄 수)."""
+    expected: dict[str, tuple[int, str]] = {}
+    broken = 0
+    for raw in path.read_bytes().split(b"\n"):
+        if not raw.strip():
+            continue
+        try:
+            entry = json.loads(raw.decode("utf-8"))
+            # '완료' 줄은 '대조완료' 뒤에 원본을 지웠다는 표시라 새 정보가 없다.
+            files = entry["파일"] if entry["상태"] == "대조완료" else []
+            moves = [(f["원본"], f["사본"], int(f["크기"]), f["sha256"]) for f in files]
+        except (ValueError, KeyError, TypeError):
+            broken += 1
+            continue
+        for source, copy, size, digest in moves:
+            # 되돌리면 같은 형식으로 원본과 사본이 뒤바뀌어 적힌다. 되돌린 파일은 다시 쓰일 수 있어 대조하지 않는다.
+            if expected.pop(source, None) is None:
+                expected[copy] = (size, digest)
+    return expected, broken
+
+
+def check_db_files(expected: dict[str, tuple[int, str]], full: bool) -> list[str] | None:
+    """문제 목록. 도중에 드라이브가 끊기면 None."""
+    problems = []
+    for number, (file, (size, digest)) in enumerate(sorted(expected.items()), 1):
+        if full:
+            print(f"  {number:,}/{len(expected):,}  {human(size):>10}  {file}", flush=True)
+        try:
+            actual = os.stat(_long(Path(file))).st_size
+            problem = None if actual == size else f"크기가 다름: {file} ({size:,} → {actual:,}바이트)"
+        except OSError:
+            problem = f"사라짐: {file}"
+        if problem is None and full:
+            problem = _file_problem(file, digest, "sha256")
+        if problem and not Path(Path(file).anchor).is_dir():
+            print(f"오류: {Path(file).anchor} 를 찾을 수 없어 멈춥니다. 바뀐 것은 없습니다.", file=sys.stderr)
+            return None
+        problems += [problem] if problem else []
+    return problems
+
+
+def run_check_db(args: argparse.Namespace) -> int:
+    expected: dict[str, tuple[int, str]] = {}
+    broken = 0
+    try:
+        for path in args.logs:
+            files, bad = read_db_log(Path(path))
+            expected.update(files)
+            broken += bad
+    except OSError as exc:
+        print(f"오류: 이동 기록을 읽을 수 없습니다: {exc}", file=sys.stderr)
+        return 1
+    if broken:
+        print(f"[경고] 이동 기록에 읽을 수 없는 줄이 {broken}개 있습니다. 그 줄의 파일은 대조하지 못합니다.")
+    if not expected:
+        print("오류: 이동 기록에 대조할 파일이 없습니다.", file=sys.stderr)
+        return 1
+    size = human(sum(size for size, _ in expected.values()))
+    print(f"파일 {len(expected):,}개 ({size}) 대조: {'내용까지' if args.full else '있는지와 크기만'}", flush=True)
+    problems = check_db_files(expected, args.full)
+    if problems is None:
+        return 1
+    for problem in problems:
+        print(f"  [문제] {problem}")
+    print(f"끝: 문제 {len(problems):,}개 (읽기만 했으며 바뀐 것은 없습니다)")
+    if not args.full:
+        print("내용까지 대조하려면 --full 을 붙이세요 (파일 전체를 읽으므로 오래 걸립니다).")
+    return 3 if problems or broken else 0
+
+
 def run_restore(args: argparse.Namespace) -> int:
     plan_dir = Path(args.plan_dir).resolve()
     opened = open_records(plan_dir)
@@ -970,6 +1041,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     check.add_argument("--list", action="append", default=[], metavar="CSV",
                        help="sha256 이 적힌 백업 목록도 함께 대조 (여러 번 지정 가능)")
     check.set_defaults(run=run_check)
+    check_db = sub.add_parser("check-db", help="move_codex_db.py 로 옮긴 DB 를 이동 기록과 대조한다 (읽기 전용)")
+    check_db.add_argument("logs", nargs="+", metavar="이동기록.jsonl", help="codex_db_이동기록.jsonl 등")
+    check_db.add_argument("--full", action="store_true", help="파일 전체를 읽어 sha256 까지 대조")
+    check_db.set_defaults(run=run_check_db)
     return parser.parse_args(argv)
 
 
