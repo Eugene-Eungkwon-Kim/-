@@ -28,6 +28,14 @@ API_URL = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvc
 MAX_RETRIES = 3
 RETRY_BASE_S = 2.0
 
+# 종료 코드 (CLAUDE.md "오류 분류와 종료 코드 규약").
+# 일시적 오류는 재시도 후 건너뛰고 0 으로 끝낸다 — 부분 실패는 정상 종료다.
+# 자동화에서 이 값으로 "사람이 봐야 하는가"를 가르므로 임의로 바꾸지 않는다.
+EXIT_OK = 0
+EXIT_USAGE = 1    # 인자 오류 (기간 형식 등)
+EXIT_AUTH = 2     # 서비스키/쿼터 — 재시도로 해결되지 않음
+EXIT_SCHEMA = 3   # 응답 구조 변경 — 사람/AI 검토 필요
+
 # data.go.kr 공통 오류 코드 중 서비스키/접근권한 관련 코드. "22"(호출량 제한
 # 초과)는 엄밀히는 인증 실패가 아니라 쿼터 초과지만, 재시도로 해결되지 않고
 # 즉시 중단해야 한다는 점은 인증 오류와 동일해 같은 버킷으로 묶는다.
@@ -160,7 +168,7 @@ def main():
     service_key = args.key or os.environ.get("DATA_GO_KR_KEY")
     if not service_key:
         print("오류: 인증키가 필요합니다. --key 또는 환경변수 DATA_GO_KR_KEY 를 설정하세요.")
-        sys.exit(1)
+        sys.exit(EXIT_AUTH)
 
     out_path = args.out or f"apt_{args.lawd}_{args.start}_{args.end}.csv"
 
@@ -176,7 +184,7 @@ def main():
         months = list(month_range(args.start, args.end))
     except ValueError as e:
         print(f"오류: {e}")
-        sys.exit(1)
+        sys.exit(EXIT_USAGE)
 
     for ymd in months:
         attempt = 0
@@ -199,7 +207,7 @@ def main():
             except AuthFetchError as e:
                 print(f"\n인증/쿼터 오류: {e}")
                 print("재시도로 해결되지 않습니다 — 서비스키 또는 일일 호출량 한도를 확인한 뒤 다시 실행하세요.")
-                sys.exit(2)
+                sys.exit(EXIT_AUTH)
             except SchemaFetchError as e:
                 print(f"  [{ymd}] 응답 구조 오류(검토 필요): {e}")
                 stats["실패"] += 1
@@ -212,10 +220,15 @@ def main():
     # (응답 구조 변경)을 놓치게 된다.
     if not all_rows and not review_needed:
         if stats["실패"] == 0:
+            # 조회가 전부 성공했는데 0건이면 그 지역·기간에 실거래가 없었던 것이다.
+            # 정상 종료해야 한다 — 반복 실행에서 매번 거짓 경보를 내면 안 된다.
             print("\n조회는 모두 성공했지만 수집된 거래가 없습니다. 해당 지역·기간에 실거래가 없을 수 있습니다.")
-        else:
-            print("\n수집된 데이터가 없습니다. 인증키/지역코드/기간을 확인하세요.")
-        sys.exit(1)
+            sys.exit(EXIT_OK)
+        # 일시적 오류로 전 구간이 건너뛰어진 경우. 규약상 일시적 오류는 0 이지만,
+        # 수집된 행이 하나도 없으면 다음 단계가 빈 입력으로 돌아가므로 알려야 한다.
+        print("\n수집된 데이터가 없습니다 — 전 구간이 일시적 오류로 건너뛰어졌습니다.")
+        print(f"재시도({MAX_RETRIES}회)로도 해결되지 않았습니다. 네트워크 상태를 확인한 뒤 다시 실행하세요.")
+        sys.exit(EXIT_USAGE)
 
     print("\n" + "=" * 45)
     if all_rows:
@@ -231,7 +244,7 @@ def main():
 
     if review_needed:
         print(f"\n주의: {len(review_needed)}개월은 응답 구조가 예상과 달라 확인이 필요합니다 → {', '.join(review_needed)}")
-        sys.exit(3)
+        sys.exit(EXIT_SCHEMA)
 
 
 if __name__ == "__main__":

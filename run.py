@@ -1,43 +1,50 @@
 #!/usr/bin/env python3
-"""모바일 파일 정리 및 데이터 수집 통합 실행 스크립트"""
+"""모바일 파일 정리 및 데이터 수집 통합 실행 스크립트.
+
+하위 스크립트의 종료 코드를 그대로 돌려준다 — 자동화에서 인증 오류(2)와
+스키마 오류(3)를 구분해야 하므로 삼키면 안 된다 (CLAUDE.md 오류 분류 규약).
+"""
 
 import sys
 import subprocess
 import argparse
 from pathlib import Path
 
+# 어느 디렉토리에서 실행하든 같은 폴더의 스크립트를 찾도록 한다.
+HERE = Path(__file__).resolve().parent
+
 
 def run_organize(args):
     """organize.py 실행"""
-    cmd = ["python", "organize.py", args.source, args.dest]
+    cmd = [sys.executable, str(HERE / "organize.py"), args.source, args.dest]
     if args.dry_run:
         cmd.append("--dry-run")
-    subprocess.run(cmd)
+    return subprocess.run(cmd).returncode
 
 
 def run_migrate(args):
     """migrate.py 실행"""
-    cmd = ["python", "migrate.py", args.dest]
+    cmd = [sys.executable, str(HERE / "migrate.py"), args.dest]
     if args.source:
         cmd.extend(["--source", args.source])
     if args.android:
         cmd.append("--android")
     if args.dry_run:
         cmd.append("--dry-run")
-    subprocess.run(cmd)
+    return subprocess.run(cmd).returncode
 
 
 def run_iphone(args):
     """iphone_migrate.py 실행"""
-    cmd = ["python", "iphone_migrate.py", args.source, args.dest]
+    cmd = [sys.executable, str(HERE / "iphone_migrate.py"), args.source, args.dest]
     if args.dry_run:
         cmd.append("--dry-run")
-    subprocess.run(cmd)
+    return subprocess.run(cmd).returncode
 
 
 def run_realestate(args):
     """fetch_realestate.py 실행"""
-    cmd = ["python", "fetch_realestate.py"]
+    cmd = [sys.executable, str(HERE / "fetch_realestate.py")]
     cmd.extend(["--lawd", args.lawd, "--start", args.start, "--end", args.end])
     if args.key:
         cmd.extend(["--key", args.key])
@@ -45,7 +52,7 @@ def run_realestate(args):
         cmd.extend(["--out", args.out])
     if args.delay:
         cmd.extend(["--delay", str(args.delay)])
-    subprocess.run(cmd)
+    return subprocess.run(cmd).returncode
 
 
 def main():
@@ -112,7 +119,7 @@ def main():
         parser.print_help()
         sys.exit(1)
 
-    args.func(args)
+    sys.exit(args.func(args) or 0)
 
 
 if __name__ == "__main__":
