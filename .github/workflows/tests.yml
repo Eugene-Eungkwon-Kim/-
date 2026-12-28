@@ -52,4 +52,4 @@ jobs:
       - name: 테스트
         env:
           PYTHONUTF8: "1"
-        run: python -m pytest tests/test_drive_audit.py tests/test_organize_c.py -q
+        run: python -m pytest tests/test_drive_audit.py tests/test_organize_c.py tests/test_copy_recorded.py -q
