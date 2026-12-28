@@ -6,7 +6,23 @@
  * 신용점수)와 연결해 호출할 수 있도록 여기로 옮겼다. 계산 로직 자체는
  * 변경하지 않았다 (Day4에서 이미 검증된 5개 테스트가 그대로 통과해야 한다).
  */
-export async function simulateCreditScore(input: any): Promise<any> {
+export interface CreditSimulationInput {
+  userId?: string;
+  currentScore?: number;
+  scenarios?: { scenario?: string; duration?: number };
+  parameters?: { paymentSuccess?: number; debtChangeRate?: number; inquiryFrequency?: number };
+}
+
+interface SimulatedMonth {
+  month: number;
+  score: number;
+  grade: string;
+  debtChange: number;
+  events: string[];
+  scoreChange: number;
+}
+
+export async function simulateCreditScore(input: CreditSimulationInput) {
   const userId = input.userId || 'user-001';
   const currentScore = input.currentScore || 750;
   const scenario = input.scenarios?.scenario || 'normal';
@@ -36,7 +52,7 @@ export async function simulateCreditScore(input: any): Promise<any> {
     return 'F';
   };
 
-  const results: any[] = [];
+  const results: SimulatedMonth[] = [];
   let score = currentScore;
   const scores: number[] = [score];
 
@@ -91,14 +107,8 @@ export async function simulateCreditScore(input: any): Promise<any> {
     });
   }
 
-  const bestMonth = results.reduce(
-    (best: any, r: any) => (r.score > best.score ? r : best),
-    results[0],
-  );
-  const worstMonth = results.reduce(
-    (worst: any, r: any) => (r.score < worst.score ? r : worst),
-    results[0],
-  );
+  const bestMonth = results.reduce((best, r) => (r.score > best.score ? r : best), results[0]);
+  const worstMonth = results.reduce((worst, r) => (r.score < worst.score ? r : worst), results[0]);
   const averageScore = Math.round(scores.reduce((a: number, b: number) => a + b) / scores.length);
   const finalScoreChange = score - currentScore;
 

@@ -7,7 +7,7 @@ const currentDir = path.dirname(fileURLToPath(import.meta.url));
 export const MIGRATIONS_DIR = path.join(currentDir, 'migrations');
 
 export interface DBConnection {
-  query: (text: string, values?: any[]) => Promise<any>;
+  query: (text: string, values?: unknown[]) => Promise<unknown>;
   close: () => Promise<void>;
 }
 
@@ -16,7 +16,7 @@ let globalPool: Pool | null = null;
 export function createPgPool(): Pool {
   return new Pool({
     host: process.env.PG_HOST || 'localhost',
-    port: parseInt(process.env.PG_PORT || '5432'),
+    port: parseInt(process.env.PG_PORT || '5432', 10),
     database: process.env.PG_DATABASE || 'maars',
     user: process.env.PG_USER || 'postgres',
     password: process.env.PG_PASSWORD,

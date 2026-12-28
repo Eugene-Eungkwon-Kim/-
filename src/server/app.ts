@@ -57,7 +57,7 @@ import type { TrendMetric } from '../types/financialSnapshot';
 import type { RecordPaymentInput } from '../types/loanPortfolio';
 import type { RecordTransactionInput, TransactionFilter } from '../types/transaction';
 import { resolveServerEnv } from './env';
-import { AuditLogger } from '../audit/auditLogger';
+import { type AuditAction, AuditLogger } from '../audit/auditLogger';
 import { openAPISchemas, routeSchemas } from './openapi-schemas';
 
 export interface BuildServerOptions {
@@ -350,7 +350,7 @@ export async function buildServer(
       try {
         await pool.query('SELECT 1');
         reply.send({ status: 'ok', db: 'connected' });
-      } catch (error) {
+      } catch {
         reply.code(503).send({ status: 'error', db: 'disconnected' });
       }
     },
@@ -730,7 +730,7 @@ export async function buildServer(
     const logs = await auditLogger.query({
       limit,
       offset,
-      action: query.action as any,
+      action: query.action as AuditAction | undefined,
       resourceType: query.resourceType,
     });
     const count = await auditLogger.count();

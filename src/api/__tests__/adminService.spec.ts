@@ -130,7 +130,7 @@ describe('adminService (Day 6 - Task 6: 관리자 서비스, δ=1140)', () => {
       const createdAt = created.success ? created.data.createdAt : '';
 
       const farFuture = new Date(
-        new Date(createdAt.replace(' ', 'T') + 'Z').getTime() + 30 * 24 * 60 * 60 * 1000,
+        new Date(`${createdAt.replace(' ', 'T')}Z`).getTime() + 30 * 24 * 60 * 60 * 1000,
       ).toISOString();
       const result = await pruneOldBackups(pool, backupDir, 7, farFuture);
       expect(result.success).toBe(true);

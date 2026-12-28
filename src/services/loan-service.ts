@@ -57,8 +57,9 @@ export async function filterLoanProducts(filter: LoanFilter): Promise<LoanProduc
   let filtered = mockProducts.filter((p) => p.minCreditScore <= filter.creditScore);
 
   // 부동산 유형별 필터링
-  if (filter.propertyType) {
-    filtered = filtered.filter((p) => p.propertyTypes.includes(filter.propertyType!));
+  const { propertyType } = filter;
+  if (propertyType) {
+    filtered = filtered.filter((p) => p.propertyTypes.includes(propertyType));
   }
 
   // 금액 범위 필터링

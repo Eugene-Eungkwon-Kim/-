@@ -111,7 +111,7 @@ export async function ensureMigrationsTableAsync(client: PoolClient): Promise<vo
 export async function getAppliedVersionsAsync(client: PoolClient): Promise<Set<string>> {
   await ensureMigrationsTableAsync(client);
   const result = await client.query('SELECT version FROM schema_migrations');
-  return new Set(result.rows.map((r: any) => r.version));
+  return new Set(result.rows.map((r: { version: string }) => r.version));
 }
 
 export async function applyMigrationsAsync(

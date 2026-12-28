@@ -201,7 +201,7 @@ export class UserRepository {
   async verifyPassword(email: string, plainPassword: string): Promise<UserProfile | null> {
     const result = await this.pool.query('SELECT * FROM users WHERE email = $1', [email]);
     const row = result.rows[0] as UserRow | undefined;
-    if (!row || !row.password_hash) return null;
+    if (!row?.password_hash) return null;
     return (await comparePassword(plainPassword, row.password_hash)) ? mapRowToProfile(row) : null;
   }
 
@@ -258,8 +258,8 @@ export class UserRepository {
 
     if (updates.contact?.phone !== undefined) {
       const encryptedPhone = updates.contact.phone ? encrypt(updates.contact.phone) : null;
-      columnUpdates['encrypted_phone'] = encryptedPhone;
-      diff['encrypted_phone'] = { from: currentRow.encrypted_phone, to: encryptedPhone };
+      columnUpdates.encrypted_phone = encryptedPhone;
+      diff.encrypted_phone = { from: currentRow.encrypted_phone, to: encryptedPhone };
     }
 
     if (Object.keys(columnUpdates).length === 0) {

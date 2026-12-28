@@ -22,8 +22,7 @@ import { BackupNotFoundError } from '../repositories/BackupManager';
 export type ServiceResult<T> =
   { success: true; data: T } | { success: false; error: { code: string; message: string } };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type ErrorConstructor = new (...args: any[]) => Error;
+type ErrorConstructor = new (...args: never[]) => Error;
 
 const ERROR_CODE_MAP: [ErrorConstructor, string][] = [
   [DuplicateEmailError, 'DUPLICATE_EMAIL'],

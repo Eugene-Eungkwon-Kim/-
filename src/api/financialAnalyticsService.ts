@@ -28,8 +28,7 @@ export async function runCreditSimulation(
   pool: Pool,
   userId: string,
   request: CreditSimulationRequest,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-): Promise<ServiceResult<any>> {
+): Promise<ServiceResult<Awaited<ReturnType<typeof simulateCreditScore>>>> {
   return toServiceResultAsync(async () => {
     const profile = await new UserRepository(pool).getProfile(userId);
     if (!profile) throw new UserNotFoundError(userId);
@@ -69,8 +68,7 @@ export async function runRiskAssessment(
   userId: string,
   snapshotDate: string,
   hub?: NotificationHub,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-): Promise<ServiceResult<any>> {
+): Promise<ServiceResult<Awaited<ReturnType<typeof assessRisk>>>> {
   return toServiceResultAsync(async () => {
     const profile = await new UserRepository(pool).getProfile(userId);
     if (!profile) throw new UserNotFoundError(userId);
@@ -118,8 +116,7 @@ export async function runFinancialAnalysis(
   userId: string,
   snapshotDate: string,
   hub?: NotificationHub,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-): Promise<ServiceResult<any>> {
+): Promise<ServiceResult<Awaited<ReturnType<typeof analyzeFinancials>>>> {
   return toServiceResultAsync(async () => {
     const profile = await new UserRepository(pool).getProfile(userId);
     if (!profile) throw new UserNotFoundError(userId);

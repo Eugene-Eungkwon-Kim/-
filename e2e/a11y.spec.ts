@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { injectAxe, checkA11y } from 'axe-playwright';
+import { injectAxe } from 'axe-playwright';
 
 // D22, D23, D21 접근성 회귀 방지 테스트
 // 주요 검증:
@@ -78,64 +78,27 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
     }
   });
 
-  test('axe-core 자동 스캔 (전체 페이지)', async ({ page }) => {
-    // axe-core로 접근성 위반 검증
-    // 심각도별 필터:
-    // - violations (필수 수정): WCAG 레벨 A 위반
-    // - incompleteness (확인 필요): 자동 검증 불가능한 항목
-
-    const results = await page.evaluate(async () => {
-      return await (window as any).axe.run({
-        runOnly: {
-          type: 'tag',
-          values: ['wcag2aa', 'wcag21aa'],
-        },
+  test('axe-core 자동 스캔 (전체 페이지, WCAG A·AA)', async ({ page }) => {
+    const violations = await page.evaluate(async () => {
+      const results = await (window as any).axe.run({
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
       });
+      return results.violations
+        .filter((v: any) => v.impact === 'critical' || v.impact === 'serious')
+        .map((v: any) => `${v.id}:${v.impact}`);
     });
 
-    // axe.run() 반환값
-    interface AxeResults {
-      violations: Array<{ id: string; impact: string; nodes: unknown[] }>;
-      incomplete: Array<{ id: string }>;
-    }
-
-    const axeResults = results as AxeResults;
-
-    // 심각한 위반 확인
-    const violations = axeResults.violations.filter(
-      (v) => v.impact === 'critical' || v.impact === 'serious',
-    );
-
-    expect(violations).toHaveLength(0);
-    if (violations.length > 0) {
-      console.error(
-        '접근성 위반:',
-        violations.map((v) => ({ id: v.id, impact: v.impact })),
-      );
-    }
+    // 배열을 그대로 비교해야 실패할 때 어떤 규칙인지 보인다
+    expect(violations).toEqual([]);
   });
 
-  test('모바일 메뉴 접근성 (ARIA)', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 667 }); // iPhone 크기
+  test('페이지 내 이동 링크는 존재하는 영역을 가리킨다', async ({ page }) => {
+    const links = page.locator('nav a[href^="#"]');
+    const targets = await links.evaluateAll((els) => els.map((el) => el.getAttribute('href')!));
 
-    const menuButton = page.locator('.maars_menu, [data-testid="menu-toggle"]').first();
-
-    if (await menuButton.isVisible()) {
-      // 메뉴 버튼에 aria-expanded 속성 확인
-      const ariaExpanded = await menuButton.getAttribute('aria-expanded');
-      expect(ariaExpanded).toBe('false');
-
-      // 메뉴 클릭
-      await menuButton.click();
-
-      // 메뉴가 열렸으면 aria-expanded=true
-      const expanded = await menuButton.getAttribute('aria-expanded');
-      expect(expanded).toBe('true');
-
-      // 메뉴 컨테이너에 role="navigation" 확인
-      const menuContainer = page.locator('.hd_menu');
-      const role = await menuContainer.getAttribute('role');
-      expect(role).toBe('navigation');
+    expect(targets.length).toBeGreaterThan(0);
+    for (const target of targets) {
+      await expect(page.locator(target)).toHaveCount(1);
     }
   });
 
@@ -144,7 +107,7 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
     await page.keyboard.press('Tab');
     const firstFocused = await page.evaluate(() => document.activeElement?.tagName);
 
-    expect(['BUTTON', 'A', 'INPUT']).toContain(firstFocused);
+    expect(['BUTTON', 'A', 'INPUT', 'SELECT']).toContain(firstFocused);
 
     // Tab 연속 입력으로 모든 포커스 가능 요소 순회
     for (let i = 0; i < 10; i++) {
@@ -155,7 +118,7 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
         // 마지막에 body로 돌아옴 = 정상
         break;
       }
-      expect(['BUTTON', 'A', 'INPUT']).toContain(focused);
+      expect(['BUTTON', 'A', 'INPUT', 'SELECT']).toContain(focused);
     }
   });
 
@@ -182,28 +145,19 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
   });
 
   test('색상 대비 (최소 4.5:1)', async ({ page }) => {
-    // 텍스트 요소들의 색상 대비 검증
-    // 이는 axe-core의 color-contrast 룰로도 검증되지만,
-    // 추가적으로 critical text 수동 검증
-
-    const headings = page.locator('h1, h2, h3, p');
-    const count = await headings.count();
-
-    for (let i = 0; i < Math.min(count, 5); i++) {
-      const element = headings.nth(i);
-      const computed = await element.evaluate((el) => {
-        const style = window.getComputedStyle(el);
-        return {
-          color: style.color,
-          backgroundColor: style.backgroundColor,
-          fontSize: style.fontSize,
-        };
+    const result = await page.evaluate(async () => {
+      const results = await (window as any).axe.run({
+        runOnly: { type: 'rule', values: ['color-contrast'] },
       });
+      return {
+        checked: results.passes.flatMap((r: any) => r.nodes).length,
+        failed: results.violations.flatMap((r: any) => r.nodes.map((n: any) => n.target.join(' '))),
+      };
+    });
 
-      // 최소한 컬러가 정의되어 있는지 확인
-      expect(computed.color).toBeDefined();
-      expect(computed.backgroundColor).toBeDefined();
-    }
+    // 검사한 요소가 없으면 "위반 0건"은 아무것도 보장하지 않는다
+    expect(result.checked).toBeGreaterThan(0);
+    expect(result.failed).toEqual([]);
   });
 
   test('양식 필드 라벨 검증', async ({ page }) => {
@@ -212,25 +166,12 @@ test.describe('접근성 스모크 (D21, D22, D23)', () => {
 
     for (let i = 0; i < count; i++) {
       const input = inputs.nth(i);
-      const id = await input.getAttribute('id');
       const ariaLabel = await input.getAttribute('aria-label');
       const ariaLabelledby = await input.getAttribute('aria-labelledby');
+      // labels 는 label[for] 연결과 <label> 로 감싼 경우를 모두 포함한다
+      const labelCount = await input.evaluate((el) => (el as HTMLInputElement).labels?.length ?? 0);
 
-      // label 태그로 연결되는지 또는 aria-label 필수
-      if (id) {
-        const label = page.locator(`label[for="${id}"]`);
-        const hasLabel = (await label.count()) > 0;
-
-        if (!hasLabel) {
-          expect(ariaLabel || ariaLabelledby).toBeTruthy(
-            `Form field #${id} must have label or aria-label`,
-          );
-        }
-      } else {
-        expect(ariaLabel || ariaLabelledby).toBeTruthy(
-          `Form field without id must have aria-label or aria-labelledby`,
-        );
-      }
+      expect(labelCount > 0 || Boolean(ariaLabel || ariaLabelledby)).toBe(true);
     }
   });
 

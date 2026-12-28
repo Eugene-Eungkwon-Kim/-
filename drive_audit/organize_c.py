@@ -26,14 +26,15 @@ import stat
 import sys
 import time
 from collections import defaultdict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 DELETE, MOVE, REVIEW, KEEP = "삭제", "이동", "검토", "유지"
 ACTIONS = {DELETE, MOVE, REVIEW, KEEP}
-BACKUP, ARCHIVE = "백업", "보관"
+BACKUP, ARCHIVE, DUPLICATE = "백업", "보관", "중복사본"
+RESTORE = "복원"
 DEST_FOLDER = "C드라이브_이동"
 PARTIAL_SUFFIX = ".이동중"
 LOG_NAME = "실행기록.jsonl"
@@ -275,6 +276,36 @@ def copy_original(path: Path) -> Path | None:
         return None
 
 
+def _copy_root(path: Path) -> tuple[str, str]:
+    """'보고서 (1) (2).pdf' 와 '보고서.pdf' 를 한 묶음으로 보는 이름."""
+    stem = path.stem
+    while match := COPY_NAME.match(stem):
+        stem = match["base"]
+    return stem.lower(), path.suffix.lower()
+
+
+def surviving_twin(path: Path, leaving: Iterable[str]) -> Path | None:
+    """곁에 있는 같은 내용의 파일 중 이번에 지우거나 옮기지 않고 그대로 남는 것."""
+    try:
+        size = path.stat().st_size
+        digest = ""
+        for entry in list_dir(path.parent):
+            twin = path.parent / entry.name
+            if _key(twin) == _key(path) or _copy_root(twin) != _copy_root(path):
+                continue
+            st = os.stat(_long(twin))
+            if not stat.S_ISREG(st.st_mode) or st.st_size != size:
+                continue
+            if getattr(st, "st_file_attributes", 0) & CLOUD_ONLY_ATTRS or any(is_under(twin, p) for p in leaving):
+                continue
+            digest = digest or hash_file(_long(path))
+            if hash_file(_long(twin)) == digest:
+                return twin
+    except OSError:
+        return None
+    return None
+
+
 def junk_reason(path: Path, info: UnitInfo, rules: Rules) -> tuple[str, str] | None:
     """지워도 되는 파일이면 (분류, 이유)."""
     if info.flags & {"error", "cloud", "link", "keep"}:
@@ -285,7 +316,7 @@ def junk_reason(path: Path, info: UnitInfo, rules: Rules) -> tuple[str, str] | N
         if path.name.startswith("~$"):
             return "잠금파일", "Office 가 남긴 임시 잠금 파일"
     original = copy_original(path)
-    return ("중복사본", f"{original.name} 과 내용이 같음") if original else None
+    return (DUPLICATE, f"{original.name} 과 내용이 같음") if original else None
 
 
 class Planner:
@@ -364,7 +395,16 @@ class Planner:
     def run(self) -> list[Row]:
         for step in (self.scan_temp, self.scan_libraries, self.scan_home, self.scan_drive):
             step()
+        self.keep_last_copies()
         return self.rows
+
+    def keep_last_copies(self) -> None:
+        """원본이 E: 로 떠나는 중복 사본은 한 벌을 C: 에 남긴다."""
+        leaving = {r.path for r in self.rows if r.action in (DELETE, MOVE)}
+        for row in self.rows:
+            if row.action == DELETE and row.kind == DUPLICATE and surviving_twin(Path(row.path), leaving) is None:
+                leaving.discard(row.path)
+                row.action, row.reason = KEEP, "원본을 옮기므로 C: 에 한 벌 남김"
 
 
 def write_plan(out: Path, rows: list[Row], rules: Rules, dest: Path) -> None:
@@ -473,21 +513,25 @@ def collect_tree(root: str) -> tuple[list[str], list[str]]:
     return dirs, files
 
 
-def copy_verified(src: str, dst: str) -> None:
-    """복사한 뒤 내용이 같은지 확인한다. 이미 같은 파일이 있으면 이어서 하는 것으로 본다."""
+def copy_verified(src: str, dst: str, expected: str | None = None) -> str:
+    """복사한 뒤 내용이 같은지 확인하고 해시를 돌려준다. 이미 같은 파일이 있으면 이어서 하는 것으로 본다."""
+    digest = hash_file(src)
+    if expected and digest != expected:
+        raise MoveError("옮길 때와 내용이 달라짐 (손상 또는 수정)")
     if os.path.exists(dst):
-        if os.path.isfile(dst) and hash_file(src) == hash_file(dst):
-            return
+        if os.path.isfile(dst) and hash_file(dst) == digest:
+            return digest
         raise MoveError(f"목적지에 다른 파일이 이미 있음: {dst}")
     partial = dst + PARTIAL_SUFFIX
     try:
         shutil.copy2(src, partial)
-        if hash_file(src) != hash_file(partial):
+        if hash_file(partial) != digest:
             raise MoveError(f"복사본 검증 실패: {src}")
         os.replace(partial, dst)
     finally:
         if os.path.exists(partial):
             os.remove(partial)
+    return digest
 
 
 def _force(remove: Callable[[str], None], path: str) -> None:
@@ -517,31 +561,47 @@ def _remove_each(remove: Callable[[str], None], paths: list[str]) -> int:
     return left
 
 
-def move_unit(src: Path, dst: Path) -> int:
-    """전부 복사·검증한 다음에만 원본을 지운다. 지우지 못하고 남은 원본 개수를 돌려준다."""
+def move_unit(src: Path, dst: Path, record: Callable[[dict[str, str]], None]) -> int:
+    """전부 복사·검증하고 파일별 해시를 record 로 남긴 다음에만 원본을 지운다. 남은 원본 개수를 돌려준다."""
     source, target = _long(src), _long(dst)
     if not os.path.isdir(source):
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        copy_verified(source, target)
+        record({"": copy_verified(source, target)})
         _force(os.unlink, source)
         return 0
     dirs, files = collect_tree(source)
     for rel in ["", *dirs]:
-        os.makedirs(os.path.join(target, rel) if rel else target, exist_ok=True)
-    for rel in files:
-        copy_verified(os.path.join(source, rel), os.path.join(target, rel))
+        os.makedirs(_join(target, rel), exist_ok=True)
+    record({rel: copy_verified(_join(source, rel), _join(target, rel)) for rel in files})
     return remove_listed(source, dirs, files)
 
 
-def delete_unit(row: Row) -> int:
+def _join(root: str, rel: str) -> str:
+    return os.path.join(root, rel) if rel else root
+
+
+def delete_unit(row: Row, leaving: Iterable[str]) -> int:
     path = Path(row.path)
-    if row.kind == "중복사본" and copy_original(path) is None:
-        raise MoveError("같은 내용의 원본이 이제 없음")
+    if row.kind == DUPLICATE and surviving_twin(path, leaving) is None:
+        raise MoveError("같은 내용의 파일이 C: 에 남지 않음 — 마지막 사본이라 지우지 않음")
     source = _long(path)
     if os.path.isdir(source):
         return remove_listed(source, *collect_tree(source))
     _force(os.unlink, source)
     return 0
+
+
+def append_log(path: Path, **entry: object) -> None:
+    """디스크에 쓰인 것까지 확인한다 — 이 기록이 있어야 원본을 지운 뒤에도 되돌릴 수 있다."""
+    line = json.dumps({"시각": f"{datetime.now():%Y-%m-%d %H:%M:%S}", **entry}, ensure_ascii=False) + "\n"
+    with open(path, "a+b") as fh:
+        if fh.seek(0, os.SEEK_END):
+            fh.seek(-1, os.SEEK_END)
+            if fh.read(1) != b"\n":  # 정전으로 잘린 줄에 새 기록이 이어 붙지 않게 한다
+                line = "\n" + line
+        fh.write(line.encode("utf-8"))
+        fh.flush()
+        os.fsync(fh.fileno())
 
 
 class Executor:
@@ -580,8 +640,7 @@ class Executor:
         return None
 
     def log(self, **entry: object) -> None:
-        with open(self.log_path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"시각": f"{datetime.now():%Y-%m-%d %H:%M:%S}", **entry}, ensure_ascii=False) + "\n")
+        append_log(self.log_path, **entry)
 
     def check(self, row: Row) -> None:
         path = Path(row.path)
@@ -611,11 +670,15 @@ class Executor:
         target = self.target(row)
         # 복사 도중 꺼져도 restore 가 목적지를 알 수 있게 먼저 적는다.
         self.log(작업=MOVE, 원본=row.path, 목적지=str(target), 결과="시작")
-        return move_unit(Path(row.path), target)
+        return move_unit(Path(row.path), target,
+                         lambda hashes: self.log(작업=MOVE, 원본=row.path, 결과="검증", 해시=hashes))
+
+    def _delete(self, row: Row) -> int:
+        return delete_unit(row, [r.path for r in (*self.deletes, *self.moves)])
 
     def run(self) -> int:
         """실패·부분 처리된 항목 수를 돌려준다. 중복 확인에 원본이 필요해 삭제를 먼저 한다."""
-        results = [self._run_row(r, delete_unit) for r in self.deletes]
+        results = [self._run_row(r, self._delete) for r in self.deletes]
         results += [self._run_row(r, self._move) for r in self.moves]
         return results.count(False)
 
@@ -660,16 +723,125 @@ def run_apply(args: argparse.Namespace) -> int:
 
 # ── 3단계: 되돌리기 ─────────────────────────────────────────────────────────
 
-def moved_pairs(log_path: Path) -> Iterator[tuple[Path, Path]]:
-    """(원래 위치, 옮긴 위치) — 옮긴 위치에 아직 있는 것만."""
-    pairs: dict[str, str] = {}
-    for line in log_path.read_text(encoding="utf-8").splitlines():
-        entry = json.loads(line)
+@dataclass
+class MoveRecord:
+    source: str
+    target: str = ""
+    hashes: dict[str, str] = field(default_factory=dict)
+    restored: bool = False
+
+    @property
+    def drive(self) -> Path:
+        """옮긴 곳의 최상위 (예: E:\\) — 연결이 끊겼는지 확인하는 데 쓴다."""
+        target = Path(self.target)
+        return next((p.parent for p in target.parents if p.name == DEST_FOLDER), Path(target.anchor))
+
+    def pending(self) -> bool:
+        if not self.target or self.restored:
+            return False
+        # 해시를 남기지 않던 예전 기록: 옮긴 곳에 없고 원래 자리에 있으면 이미 되돌린 것으로 본다.
+        return bool(self.hashes) or os.path.lexists(_long(self.target)) or not os.path.lexists(_long(self.source))
+
+
+def read_records(log_path: Path) -> tuple[list[MoveRecord], int]:
+    """(이동 기록, 읽을 수 없는 줄 수). 정전으로 잘린 줄이 있어도 나머지는 살린다."""
+    records: dict[str, MoveRecord] = {}
+    broken = 0
+    for raw in log_path.read_bytes().split(b"\n"):
+        if not raw.strip():
+            continue
+        try:
+            entry = json.loads(raw.decode("utf-8"))
+            record = records.setdefault(entry["원본"], MoveRecord(entry["원본"]))
+        except (ValueError, KeyError, TypeError):
+            broken += 1
+            continue
         if "목적지" in entry:
-            pairs[entry["원본"]] = entry["목적지"]
-    for source, target in pairs.items():
-        if os.path.exists(_long(target)):
-            yield Path(source), Path(target)
+            record.target, record.restored = entry["목적지"], False
+        record.hashes.update(entry.get("해시", {}))
+        if entry.get("작업") == RESTORE:
+            record.restored = entry.get("결과") == "완료"
+            for rel in list(record.hashes) if record.restored else entry.get("돌아온파일", []):
+                record.hashes.pop(rel, None)
+    return list(records.values()), broken
+
+
+@dataclass
+class RestoreResult:
+    returned: list[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+    unverified: int = 0
+
+
+def _already_back(path: str, digest: str) -> bool:
+    try:
+        return os.path.isfile(path) and hash_file(path) == digest
+    except OSError:
+        return False
+
+
+def restore_unit(record: MoveRecord) -> RestoreResult:
+    """온전한 파일만 원래 자리로 되돌린다. 사라지거나 달라진 파일은 problems 에 적고 E: 쪽은 그대로 둔다."""
+    source, target = _long(record.source), _long(record.target)
+    result = RestoreResult()
+    exists, is_dir = os.path.lexists(target), os.path.isdir(target)
+    dirs, files = collect_tree(target) if is_dir else ([], [""] if exists else [])
+    for rel in sorted(record.hashes.keys() - set(files)):
+        if _already_back(_join(source, rel), record.hashes[rel]):
+            result.returned.append(rel)
+        else:
+            result.problems.append(f"옮긴 곳에서 사라짐: {_join(record.target, rel)}")
+    if not exists and not record.hashes:
+        result.problems.append(f"옮긴 곳에서 사라짐: {record.target}")
+    for folder in ["", *dirs] if is_dir else []:
+        os.makedirs(_join(source, folder), exist_ok=True)
+    copied = [rel for rel in files if _restore_file(record, rel, source, target, result)]
+    result.returned += copied
+    if exists and (is_dir or copied):
+        left = remove_listed(target, dirs, copied) if is_dir else _remove_each(os.unlink, [target])
+        if left and not result.problems:
+            result.problems.append(f"되돌렸지만 옮긴 곳에 {left}개를 지우지 못함: {record.target}")
+    return result
+
+
+def _restore_file(record: MoveRecord, rel: str, source: str, target: str, result: RestoreResult) -> bool:
+    shown = _join(record.target, rel)
+    digest = record.hashes.get(rel)
+    if digest is None and shown.endswith(PARTIAL_SUFFIX):
+        result.problems.append(f"옮기다 만 조각 파일: {shown}")
+        return False
+    destination = _join(source, rel)
+    try:
+        if digest is None and not os.path.lexists(destination):
+            result.unverified += 1
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        copy_verified(_join(target, rel), destination, digest)
+    except (MoveError, OSError) as exc:
+        result.problems.append(f"{shown}: {exc}")
+        return False
+    return True
+
+
+def _restore_all(records: list[MoveRecord], log_path: Path) -> tuple[int, int]:
+    """(문제 있는 항목 수, 해시 기록이 없어 대조하지 못한 파일 수)"""
+    failed = unverified = 0
+    for number, record in enumerate(records):
+        try:
+            result = restore_unit(record)
+        except (MoveError, OSError) as exc:
+            result = RestoreResult(problems=[str(exc)])
+        lost_drive = bool(result.problems) and not record.drive.is_dir()
+        failed += bool(result.problems)
+        unverified += result.unverified
+        append_log(log_path, 작업=RESTORE, 원본=record.source, 결과="일부" if result.problems else "완료",
+                   돌아온파일=result.returned, 문제=result.problems)
+        if lost_drive:
+            print(f"오류: 도중에 {record.drive} 연결이 끊겼습니다. 다시 연결한 뒤 restore 를 다시 실행하세요.", file=sys.stderr)
+            return failed + len(records) - number - 1, unverified
+        print(f"  [{'일부만 복원' if result.problems else '복원'}] {record.source}")
+        for problem in result.problems:
+            print(f"      [문제] {problem}")
+    return failed, unverified
 
 
 def run_restore(args: argparse.Namespace) -> int:
@@ -677,20 +849,23 @@ def run_restore(args: argparse.Namespace) -> int:
     if not log_path.is_file():
         print(f"오류: 실행 기록이 없습니다: {log_path}", file=sys.stderr)
         return 1
-    pairs = list(moved_pairs(log_path))
-    print(f"되돌릴 항목 {len(pairs):,}개 (삭제한 파일은 되돌릴 수 없습니다)")
+    records, broken = read_records(log_path)
+    records = [r for r in records if r.pending()]
+    offline = sorted({str(r.drive) for r in records if not r.drive.is_dir()})
+    if offline:
+        print(f"오류: {', '.join(offline)} 를 찾을 수 없습니다 (외장하드 연결과 드라이브 문자를 확인하세요). "
+              "바뀐 것은 없습니다.", file=sys.stderr)
+        return 1
+    if broken:
+        print(f"[경고] 실행 기록에 읽을 수 없는 줄이 {broken}개 있습니다 (정전 등으로 잘림). 읽을 수 있는 기록만으로 진행합니다.")
+    print(f"되돌릴 항목 {len(records):,}개 (삭제한 파일은 되돌릴 수 없습니다)")
     if not confirmed(args):
         return 0
-    failed = 0
-    for source, target in pairs:
-        try:
-            left = move_unit(target, source)
-            print(f"  [복원] {source}" + (f"  ({left}개 남음)" if left else ""))
-            failed += bool(left)
-        except (MoveError, OSError) as exc:
-            print(f"  [건너뜀] {source}: {exc}")
-            failed += 1
-    return 3 if failed else 0
+    failed, unverified = _restore_all(records, log_path)
+    if unverified:
+        print(f"[경고] 해시 기록이 없어 손상·누락을 확인하지 못한 파일 {unverified:,}개")
+    print(f"\n끝: 문제가 있는 항목 {failed}개 | 기록: {log_path}")
+    return 3 if failed or broken or unverified else 0
 
 
 # ── 명령줄 ──────────────────────────────────────────────────────────────────

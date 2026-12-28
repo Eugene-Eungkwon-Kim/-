@@ -1,0 +1,7 @@
+# 확인한 오탐 — 시험의 가짜 키(순차 16진수)와 설명 문서의 데모 로그인 예시. 지문(파일:규칙:줄) 단위로만 더한다.
+avm_project/FRONTEND_BACKEND_SETUP.md:curl-auth-header:439
+test/setup.ts:generic-api-key:10
+src/server/__tests__/env.spec.ts:generic-api-key:9
+src/utils/__tests__/encryption.spec.ts:generic-api-key:19
+src/utils/__tests__/encryption.spec.ts:generic-api-key:45
+src/repositories/__tests__/UserRepository.encryption.spec.ts:generic-api-key:16

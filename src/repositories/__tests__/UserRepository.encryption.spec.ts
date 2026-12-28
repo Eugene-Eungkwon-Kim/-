@@ -288,7 +288,7 @@ describe('UserRepository - Encryption Integration', () => {
     });
 
     it('매우 긴 전화번호를 암호화할 수 있다', async () => {
-      const longPhone = '+1-555-0123-ext-' + 'X'.repeat(100);
+      const longPhone = `+1-555-0123-ext-${'X'.repeat(100)}`;
       const profile = await userRepository.register({
         email: 'longphone@example.com',
         name: 'Long Phone',

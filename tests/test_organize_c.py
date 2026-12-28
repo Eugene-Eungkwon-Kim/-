@@ -242,3 +242,191 @@ def test_folder_links_are_never_followed_or_moved(pc: Pc) -> None:
 ])
 def test_backup_names(name: str, is_dir: bool, expected: bool) -> None:
     assert oc.is_backup_name(Path(name), is_dir) is expected
+
+
+# ── 되돌리기: 누락 · 손상 · 연결 끊김 · 잘린 기록 ─────────────────────────────
+
+def _moved_folder(pc: Pc) -> Path:
+    """파일 세 개짜리 폴더와 단일 파일 하나를 옮긴 상태로 만들고, 옮긴 폴더를 돌려준다."""
+    for name in ("a", "b", "c"):
+        pc.file(f"Users/me/Documents/작년/sub/{name}.docx", name.encode() * 50)
+    pc.file("Users/me/Downloads/one.zip", b"one")
+    pc.plan()
+    assert pc.apply() == 0
+    return pc.moved("보관", "Users/me/Documents/작년")
+
+
+def _restore(pc: Pc) -> int:
+    return oc.main(["restore", str(pc.out), "--yes"])
+
+
+def _log_lines(pc: Pc) -> list[dict]:
+    return [json.loads(line) for line in (pc.out / oc.LOG_NAME).read_bytes().splitlines()]
+
+
+def _drop_hashes(pc: Pc) -> None:
+    """해시를 남기지 않던 예전 버전의 기록으로 바꾼다."""
+    old = [entry for entry in _log_lines(pc) if "해시" not in entry]
+    (pc.out / oc.LOG_NAME).write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in old), encoding="utf-8")
+
+
+def test_restore_reports_missing_file_and_missing_member(pc: Pc, capsys: pytest.CaptureFixture[str]) -> None:
+    folder = _moved_folder(pc)
+    (folder / "sub" / "b.docx").unlink()
+    pc.moved("보관", "Users/me/Downloads/one.zip").unlink()
+    assert _restore(pc) == 3
+    out = capsys.readouterr().out
+    assert "b.docx" in out and "one.zip" in out and "사라짐" in out
+    home = pc.home / "Documents" / "작년" / "sub"
+    assert sorted(p.name for p in home.iterdir()) == ["a.docx", "c.docx"]
+    assert _restore(pc) == 3, "찾지 못한 파일은 다음 실행에서도 계속 알린다"
+
+
+def test_restore_succeeds_after_missing_file_is_recovered(pc: Pc) -> None:
+    lost = _moved_folder(pc) / "sub" / "b.docx"
+    lost.unlink()
+    assert _restore(pc) == 3
+    lost.parent.mkdir(parents=True, exist_ok=True)
+    lost.write_bytes(b"b" * 50)
+    assert _restore(pc) == 0
+    assert (pc.home / "Documents" / "작년" / "sub" / "b.docx").read_bytes() == b"b" * 50
+
+
+def test_restore_reports_whole_folder_missing(pc: Pc) -> None:
+    oc.shutil.rmtree(_moved_folder(pc))
+    assert _restore(pc) == 3
+    assert (pc.home / "Downloads" / "one.zip").exists(), "나머지 항목은 되돌린다"
+
+
+def test_restore_keeps_damaged_file_out_of_c(pc: Pc, capsys: pytest.CaptureFixture[str]) -> None:
+    damaged = _moved_folder(pc) / "sub" / "b.docx"
+    damaged.write_bytes(b"X" + b"b" * 49)
+    assert _restore(pc) == 3
+    assert "달라짐" in capsys.readouterr().out
+    assert damaged.read_bytes().startswith(b"X"), "달라진 파일은 옮긴 곳에 그대로 둔다"
+    home = pc.home / "Documents" / "작년" / "sub"
+    assert sorted(p.name for p in home.iterdir()) == ["a.docx", "c.docx"]
+
+
+def test_restore_stops_when_drive_is_offline(pc: Pc) -> None:
+    _moved_folder(pc)
+    log = (pc.out / oc.LOG_NAME).read_bytes()
+    away = pc.dest.rename(pc.dest.with_name("분리됨"))
+    assert _restore(pc) == 1
+    assert (pc.out / oc.LOG_NAME).read_bytes() == log and not (pc.home / "Documents" / "작년").exists()
+    away.rename(pc.dest)
+    assert _restore(pc) == 0
+
+
+def test_restore_resumes_when_drive_drops_midway(pc: Pc, monkeypatch: pytest.MonkeyPatch) -> None:
+    _moved_folder(pc)
+    away, real = pc.dest.with_name("분리됨"), oc.copy_verified
+
+    def unplug_on_second(src: str, dst: str, expected: str | None = None) -> str:
+        if src.endswith("b.docx") and pc.dest.exists():
+            pc.dest.rename(away)
+        return real(src, dst, expected)
+
+    monkeypatch.setattr(oc, "copy_verified", unplug_on_second)
+    assert _restore(pc) == 3
+    monkeypatch.undo()
+    monkeypatch.setattr(oc, "same_volume", lambda a, b: False)
+    away.rename(pc.dest)
+    assert _restore(pc) == 0
+    home = pc.home / "Documents" / "작년" / "sub"
+    assert {p.name: p.read_bytes() for p in home.iterdir()} == {f"{n}.docx": n.encode() * 50 for n in "abc"}
+    assert (pc.home / "Downloads" / "one.zip").exists()
+
+
+@pytest.mark.parametrize("tail", [b'{"\xec\x8b\x9c\xea\xb0', b'{"a": ', b"\x00" * 64, b'"text"', b"[1]"])
+def test_restore_survives_truncated_log(pc: Pc, tail: bytes, capsys: pytest.CaptureFixture[str]) -> None:
+    _moved_folder(pc)
+    with open(pc.out / oc.LOG_NAME, "ab") as fh:
+        fh.write(tail)
+    assert _restore(pc) == 3
+    assert "읽을 수 없는 줄이 1개" in capsys.readouterr().out
+    assert len(list((pc.home / "Documents" / "작년" / "sub").iterdir())) == 3
+    assert (pc.home / "Downloads" / "one.zip").exists()
+
+
+def test_new_entries_do_not_join_a_truncated_line(tmp_path: Path) -> None:
+    log = tmp_path / oc.LOG_NAME
+    log.write_bytes(b'{"cut": ')
+    oc.append_log(log, 원본="x", 목적지="y")
+    records, broken = oc.read_records(log)
+    assert broken == 1 and [r.source for r in records] == ["x"]
+
+
+def test_hashes_are_on_record_before_originals_go(pc: Pc, monkeypatch: pytest.MonkeyPatch) -> None:
+    pc.file("Users/me/Documents/작년/a.docx", b"A")
+    pc.plan()
+
+    def power_cut(*_: object) -> int:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(oc, "remove_listed", power_cut)
+    with pytest.raises(KeyboardInterrupt):
+        pc.apply()
+    assert any(entry.get("해시") for entry in _log_lines(pc))
+    monkeypatch.undo()
+    assert (pc.home / "Documents" / "작년" / "a.docx").read_bytes() == b"A"
+    assert _restore(pc) == 0
+
+
+def test_restore_never_overwrites_and_can_run_twice(pc: Pc) -> None:
+    folder = _moved_folder(pc)
+    clash = pc.file("Users/me/Documents/작년/sub/b.docx", b"new")
+    assert _restore(pc) == 3
+    assert clash.read_bytes() == b"new" and (folder / "sub" / "b.docx").read_bytes() == b"b" * 50
+    clash.unlink()
+    assert _restore(pc) == 0
+    clash.write_bytes(b"edited after restore")
+    assert _restore(pc) == 0
+    assert clash.read_bytes() == b"edited after restore"
+
+
+def test_old_logs_without_hashes_restore_with_a_warning(pc: Pc, capsys: pytest.CaptureFixture[str]) -> None:
+    _moved_folder(pc)
+    _drop_hashes(pc)
+    assert _restore(pc) == 3
+    assert "확인하지 못한 파일 4개" in capsys.readouterr().out
+    assert (pc.home / "Downloads" / "one.zip").exists()
+    assert _restore(pc) == 0
+
+
+def test_old_logs_still_report_a_vanished_item(pc: Pc, capsys: pytest.CaptureFixture[str]) -> None:
+    _moved_folder(pc)
+    _drop_hashes(pc)
+    pc.moved("보관", "Users/me/Downloads/one.zip").unlink()
+    assert _restore(pc) == 3
+    assert "사라짐" in capsys.readouterr().out
+
+
+# ── 마지막 사본 보존 ─────────────────────────────────────────────────────────
+
+def test_one_copy_stays_on_c_when_original_moves(pc: Pc) -> None:
+    for name in ("a.zip", "a (1).zip", "a (2).zip", "a (2) (1).zip"):
+        pc.file(f"Users/me/Downloads/{name}", b"same")
+    plan = pc.plan()
+    kept = [path for path, (action, _) in plan.items() if action == "유지"]
+    assert plan["Users/me/Downloads/a.zip"][0] == "이동" and len(kept) == 1
+    assert pc.apply() == 0
+    assert [p.read_bytes() for p in (pc.home / "Downloads").iterdir()] == [b"same"]
+
+
+def test_last_copy_survives_even_if_csv_says_delete(pc: Pc) -> None:
+    original = pc.file("Users/me/Downloads/a.zip", b"same", old=False)
+    copy = pc.file("Users/me/Downloads/a (1).zip", b"same", old=False)
+    assert pc.plan()["Users/me/Downloads/a (1).zip"][0] == "삭제"
+    pc.edit({"a.zip": "이동"})
+    assert pc.apply() == 3
+    assert copy.exists() and not original.exists()
+
+
+def test_last_copy_survives_when_original_is_deleted_too(pc: Pc) -> None:
+    pc.file("Users/me/Downloads/a.zip", b"same", old=False)
+    copy = pc.file("Users/me/Downloads/a (1).zip", b"same", old=False)
+    pc.plan()
+    pc.edit({"a.zip": "삭제"})
+    assert pc.apply() == 3
+    assert copy.read_bytes() == b"same"

@@ -4,7 +4,19 @@
  * src/services/creditSimulation.ts와 동일한 이유로 여기로 옮겼다. 계산 로직은
  * 변경하지 않았다 (Day4에서 이미 검증된 5개 테스트가 그대로 통과해야 한다).
  */
-export async function assessRisk(input: any): Promise<any> {
+export interface RiskAssessmentInput {
+  userId?: string;
+  creditScore?: number;
+  income?: number;
+  debt?: number;
+  loanAmount?: number;
+  loanTerm?: number;
+  employmentStability?: 'stable' | 'moderate' | 'unstable';
+  savingsRate?: number;
+  industry?: string;
+}
+
+export async function assessRisk(input: RiskAssessmentInput) {
   const creditScore = input.creditScore || 700;
   const income = input.income || 4000000;
   const debt = input.debt || 0;
