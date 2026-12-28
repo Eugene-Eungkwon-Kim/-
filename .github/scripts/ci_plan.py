@@ -1,14 +1,16 @@
-"""이번 이벤트에서 MAARS·파이썬 테스트를 돌려야 하는지 정한다.
+"""이번 이벤트에서 MAARS·파이썬·AVM 테스트를 돌려야 하는지 정한다.
 
-판단할 수 없으면 항상 돌린다. 비밀값 검사와 avm-tests 는 이 판정과 무관하다.
+판단할 수 없으면 항상 돌린다. 비밀값 검사는 이 판정과 무관하다.
 """
 
 import os
 import subprocess
 import sys
 
-RUN_ALL = {"maars": True, "python": True}
-SKIP_ALL = {"maars": False, "python": False}
+RUN_ALL = {"maars": True, "python": True, "avm": True}
+SKIP_ALL = {"maars": False, "python": False, "avm": False}
+# avm_project/ 밖에서 AVM 테스트 결과를 바꿀 수 있는 파일
+AVM_DEPENDENCIES = ("setup_db_simple.py", ".github/workflows/avm_tests.yml", ".github/scripts/ci_plan.py")
 
 
 def git(*args: str) -> str:
@@ -19,6 +21,15 @@ def git(*args: str) -> str:
 def is_unrelated(path: str) -> bool:
     """문서와 AVM 은 루트 테스트(MAARS·파일정리)가 읽지 않는다. AVM 은 avm-tests 가 본다."""
     return path.endswith(".md") or path.startswith(("docs/", "avm_project/"))
+
+
+def judge(changed: list[str]) -> tuple[dict[str, bool], str]:
+    if not changed:
+        return RUN_ALL, "변경 파일 없음 — 전부 실행"
+    root = not all(is_unrelated(path) for path in changed)
+    avm = any(path.startswith("avm_project/") or path in AVM_DEPENDENCIES for path in changed)
+    return ({"maars": root, "python": root, "avm": avm},
+            f"변경 {len(changed)}개 파일 — 루트 테스트 {'실행' if root else '불필요'}, AVM {'실행' if avm else '불필요'}")
 
 
 def decide(env: dict[str, str]) -> tuple[dict[str, bool], str]:
@@ -39,9 +50,7 @@ def decide(env: dict[str, str]) -> tuple[dict[str, bool], str]:
     # -z: 한글 등 비ASCII 경로가 따옴표·8진수로 바뀌지 않게 한다
     listed = git("diff", "--name-only", "--no-renames", "-z", base, head)
     changed = [path for path in listed.split("\0") if path]
-    if changed and all(is_unrelated(path) for path in changed):
-        return SKIP_ALL, f"문서·AVM 변경만 있음 ({len(changed)}개 파일)"
-    return RUN_ALL, f"관련 파일 변경 ({len(changed)}개 중 일부)"
+    return judge(changed)
 
 
 def main(env: dict[str, str]) -> int:
@@ -50,7 +59,7 @@ def main(env: dict[str, str]) -> int:
     except (subprocess.CalledProcessError, KeyError, OSError, ValueError) as error:
         plan, reason = RUN_ALL, f"판정 실패({type(error).__name__}) — 전부 실행"
     lines = [f"{name}={str(run).lower()}" for name, run in plan.items()]
-    verdict = "실행" if any(plan.values()) else "건너뜀(테스트하지 않음)"
+    verdict = ", ".join(f"{name} {'실행' if run else '건너뜀(테스트하지 않음)'}" for name, run in plan.items())
     for path, text in ((env.get("GITHUB_OUTPUT"), "\n".join(lines)),
                        (env.get("GITHUB_STEP_SUMMARY"), f"**CI 계획: {verdict}** — {reason}")):
         if path:

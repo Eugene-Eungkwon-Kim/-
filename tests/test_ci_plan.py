@@ -51,7 +51,7 @@ def test_branch_push_is_judged_by_changed_paths(repo, paths, wanted):
 
     plan, _ = ci_plan.decide(push(commit(*paths)))
 
-    assert plan == {"maars": wanted, "python": wanted}
+    assert (plan["maars"], plan["python"]) == (wanted, wanted)
 
 
 def test_a_docs_push_after_code_still_runs(repo):
@@ -75,7 +75,7 @@ def test_pull_request_uses_the_whole_change(repo):
     env = {"EVENT_NAME": "pull_request", "DEFAULT_BRANCH": "main", "PR_BASE": base}
 
     assert ci_plan.decide({**env, "PR_HEAD": commit("docs/a.md")})[0] == ci_plan.SKIP_ALL
-    assert ci_plan.decide({**env, "PR_HEAD": commit("src/a.ts")})[0] == ci_plan.RUN_ALL
+    assert ci_plan.decide({**env, "PR_HEAD": commit("src/a.ts")})[0] == {"maars": True, "python": True, "avm": False}
 
 
 def test_anything_uncertain_runs_everything(repo, tmp_path):
@@ -83,11 +83,11 @@ def test_anything_uncertain_runs_everything(repo, tmp_path):
 
     ci_plan.main({**push("0" * 40), "GITHUB_OUTPUT": str(out)})
 
-    assert out.read_text().split() == ["maars=true", "python=true"]
+    assert out.read_text().split() == ["maars=true", "python=true", "avm=true"]
 
 
 @needs_bash
-@pytest.mark.parametrize("workflow", ["test.yml", "e2e.yml", "tests.yml"])
+@pytest.mark.parametrize("workflow", ["test.yml", "e2e.yml", "tests.yml", "avm_tests.yml"])
 @pytest.mark.parametrize("plan, wanted, result, passes", [
     ("success", "true", "success", True),
     ("success", "false", "skipped", True),
@@ -116,4 +116,56 @@ def test_korean_file_names_are_judged_like_any_other(repo):
 
     plan, _ = ci_plan.decide(push(commit("docs/계획.md", "avm_project/docs/WBS_프로젝트.md")))
 
-    assert plan == ci_plan.SKIP_ALL
+    # avm_project 안의 문서는 옛 경로 필터와 같이 AVM 을 실행한다
+    assert plan == {"maars": False, "python": False, "avm": True}
+
+
+@pytest.mark.parametrize("paths, wanted", [
+    (["avm_project/scripts/x.py"], True),
+    (["setup_db_simple.py"], True),
+    ([".github/workflows/avm_tests.yml"], True),
+    ([".github/scripts/ci_plan.py"], True),
+    (["docs/a.md", "README.md"], False),
+    (["src/a.ts", "cleanup.py"], False),
+    ([".github/workflows/test.yml"], False),
+])
+def test_avm_runs_for_what_it_depends_on(repo, paths, wanted):
+    commit, _ = repo
+
+    assert ci_plan.decide(push(commit(*paths)))[0]["avm"] == wanted
+
+
+def test_a_docs_push_after_avm_code_still_runs_avm_on_the_new_head(repo):
+    commit, _ = repo
+    commit("avm_project/scripts/x.py")
+
+    plan, _ = ci_plan.decide(push(commit("docs/a.md")))
+
+    assert plan == {"maars": False, "python": False, "avm": True}
+
+
+def test_a_later_unrelated_push_keeps_checking_earlier_avm_code(repo):
+    commit, _ = repo
+    commit("avm_project/scripts/x.py")
+
+    plan, _ = ci_plan.decide(push(commit("src/a.ts")))
+
+    assert plan == ci_plan.RUN_ALL
+
+
+def test_avm_workflow_has_no_path_filter_and_reports_a_result():
+    text = (WORKFLOWS / "avm_tests.yml").read_text(encoding="utf-8")
+
+    assert "paths:" not in text.split("jobs:")[0]
+    assert "\n  avm-tests-result:\n" in text
+    assert text.count("needs.plan.outputs.run != 'false'") == 2
+
+
+@pytest.mark.parametrize("workflow", ["test.yml", "e2e.yml", "tests.yml", "avm_tests.yml"])
+def test_the_result_job_reads_every_job_it_waits_for(workflow):
+    """needs 에 있는데 RESULTS 에 빠진 작업은 실패해도 통과된다."""
+    gate = (WORKFLOWS / workflow).read_text(encoding="utf-8").split("-result:\n")[-1]
+    waited = re.search(r"needs: \[(.*?)\]", gate).group(1).split(", ")
+    read = re.findall(r"needs\.([\w-]+)\.result", re.search(r"RESULTS: (.*)", gate).group(1))
+
+    assert read == [job for job in waited if job != "plan"]
