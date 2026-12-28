@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import warnings
 from dataclasses import asdict, dataclass
 from pathlib import Path
