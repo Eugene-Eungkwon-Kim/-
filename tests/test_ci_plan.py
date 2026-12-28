@@ -75,7 +75,7 @@ def test_pull_request_uses_the_whole_change(repo):
     env = {"EVENT_NAME": "pull_request", "DEFAULT_BRANCH": "main", "PR_BASE": base}
 
     assert ci_plan.decide({**env, "PR_HEAD": commit("docs/a.md")})[0] == ci_plan.SKIP_ALL
-    assert ci_plan.decide({**env, "PR_HEAD": commit("src/a.ts")})[0] == {"maars": True, "python": True, "avm": False}
+    assert ci_plan.decide({**env, "PR_HEAD": commit("src/a.ts")})[0] == {"maars": True, "python": True, "avm": False, "frontend": False}
 
 
 def test_anything_uncertain_runs_everything(repo, tmp_path):
@@ -83,11 +83,11 @@ def test_anything_uncertain_runs_everything(repo, tmp_path):
 
     ci_plan.main({**push("0" * 40), "GITHUB_OUTPUT": str(out)})
 
-    assert out.read_text().split() == ["maars=true", "python=true", "avm=true"]
+    assert out.read_text().split() == ["maars=true", "python=true", "avm=true", "frontend=true"]
 
 
 @needs_bash
-@pytest.mark.parametrize("workflow", ["test.yml", "e2e.yml", "tests.yml", "avm_tests.yml"])
+@pytest.mark.parametrize("workflow", ["test.yml", "e2e.yml", "tests.yml", "avm_tests.yml", "frontend_ci.yml"])
 @pytest.mark.parametrize("plan, wanted, result, passes", [
     ("success", "true", "success", True),
     ("success", "false", "skipped", True),
@@ -117,7 +117,7 @@ def test_korean_file_names_are_judged_like_any_other(repo):
     plan, _ = ci_plan.decide(push(commit("docs/계획.md", "avm_project/docs/WBS_프로젝트.md")))
 
     # avm_project 안의 문서는 옛 경로 필터와 같이 AVM 을 실행한다
-    assert plan == {"maars": False, "python": False, "avm": True}
+    assert plan == {"maars": False, "python": False, "avm": True, "frontend": False}
 
 
 @pytest.mark.parametrize("paths, wanted", [
@@ -141,7 +141,7 @@ def test_a_docs_push_after_avm_code_still_runs_avm_on_the_new_head(repo):
 
     plan, _ = ci_plan.decide(push(commit("docs/a.md")))
 
-    assert plan == {"maars": False, "python": False, "avm": True}
+    assert plan == {"maars": False, "python": False, "avm": True, "frontend": False}
 
 
 def test_a_later_unrelated_push_keeps_checking_earlier_avm_code(repo):
@@ -150,7 +150,7 @@ def test_a_later_unrelated_push_keeps_checking_earlier_avm_code(repo):
 
     plan, _ = ci_plan.decide(push(commit("src/a.ts")))
 
-    assert plan == ci_plan.RUN_ALL
+    assert plan == {"maars": True, "python": True, "avm": True, "frontend": False}
 
 
 def test_avm_workflow_has_no_path_filter_and_reports_a_result():
@@ -161,7 +161,7 @@ def test_avm_workflow_has_no_path_filter_and_reports_a_result():
     assert text.count("needs.plan.outputs.run != 'false'") == 2
 
 
-@pytest.mark.parametrize("workflow", ["test.yml", "e2e.yml", "tests.yml", "avm_tests.yml"])
+@pytest.mark.parametrize("workflow", ["test.yml", "e2e.yml", "tests.yml", "avm_tests.yml", "frontend_ci.yml"])
 def test_the_result_job_reads_every_job_it_waits_for(workflow):
     """needs 에 있는데 RESULTS 에 빠진 작업은 실패해도 통과된다."""
     gate = (WORKFLOWS / workflow).read_text(encoding="utf-8").split("-result:\n")[-1]
@@ -169,3 +169,60 @@ def test_the_result_job_reads_every_job_it_waits_for(workflow):
     read = re.findall(r"needs\.([\w-]+)\.result", re.search(r"RESULTS: (.*)", gate).group(1))
 
     assert read == [job for job in waited if job != "plan"]
+
+
+@pytest.mark.parametrize("paths, wanted", [
+    (["avm_project/frontend/app/page.tsx"], True),
+    ([".github/workflows/frontend_ci.yml"], True),
+    ([".github/scripts/ci_plan.py"], True),
+    (["avm_project/scripts/x.py"], False),
+    (["src/a.ts", "docs/a.md"], False),
+])
+def test_frontend_runs_for_what_it_depends_on(repo, paths, wanted):
+    commit, _ = repo
+
+    assert ci_plan.decide(push(commit(*paths)))[0]["frontend"] == wanted
+
+
+def test_a_docs_push_after_frontend_code_still_checks_the_frontend(repo):
+    commit, _ = repo
+    commit("avm_project/frontend/app/page.tsx")
+
+    assert ci_plan.decide(push(commit("docs/a.md")))[0]["frontend"]
+
+
+def test_a_head_equal_to_default_skips_only_because_default_runs_everything(repo):
+    commit, base = repo
+
+    assert not any(ci_plan.decide(push(base))[0].values())
+    assert all(ci_plan.decide(push(base, ref="main"))[0].values())
+
+
+def test_a_pull_request_from_the_default_head_into_an_older_base_is_tested(repo):
+    commit, base = repo
+    newer = commit("src/a.ts", "avm_project/frontend/app/page.tsx")
+    ci_plan.git("update-ref", "refs/remotes/origin/main", newer)
+
+    plan, _ = ci_plan.decide({"EVENT_NAME": "pull_request", "DEFAULT_BRANCH": "main",
+                              "PR_BASE": base, "PR_HEAD": newer})
+
+    assert plan["maars"] and plan["avm"] and plan["frontend"]
+
+
+def test_frontend_workflow_covers_pull_requests_and_keeps_its_folder_inside_the_job():
+    text = (WORKFLOWS / "frontend_ci.yml").read_text(encoding="utf-8")
+    head = text.split("jobs:")[0]
+
+    assert "pull_request:" in head and "paths:" not in head
+    # checkout 이 없는 결과 작업은 폴더가 없으면 시작도 못 한다
+    assert "working-directory" not in head
+    assert "\n  frontend-ci-result:\n" in text
+
+
+def test_every_test_folder_is_run_by_some_workflow():
+    root = WORKFLOWS.parents[1]
+    flows = "".join(p.read_text(encoding="utf-8") for p in WORKFLOWS.glob("*.yml"))
+
+    assert (root / "evaluation-report-analysis" / "tests").is_dir()
+    assert "working-directory: evaluation-report-analysis" in flows
+    assert "evaluation-report-tests" in (WORKFLOWS / "tests.yml").read_text(encoding="utf-8").split("-result:\n")[-1]

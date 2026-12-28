@@ -1,4 +1,4 @@
-"""이번 이벤트에서 MAARS·파이썬·AVM 테스트를 돌려야 하는지 정한다.
+"""이번 이벤트에서 MAARS·파이썬·AVM·프런트엔드 테스트를 돌려야 하는지 정한다.
 
 판단할 수 없으면 항상 돌린다. 비밀값 검사는 이 판정과 무관하다.
 """
@@ -7,10 +7,11 @@ import os
 import subprocess
 import sys
 
-RUN_ALL = {"maars": True, "python": True, "avm": True}
-SKIP_ALL = {"maars": False, "python": False, "avm": False}
+RUN_ALL = {"maars": True, "python": True, "avm": True, "frontend": True}
+SKIP_ALL = {name: False for name in RUN_ALL}
 # avm_project/ 밖에서 AVM 테스트 결과를 바꿀 수 있는 파일
 AVM_DEPENDENCIES = ("setup_db_simple.py", ".github/workflows/avm_tests.yml", ".github/scripts/ci_plan.py")
+FRONTEND_DEPENDENCIES = (".github/workflows/frontend_ci.yml", ".github/scripts/ci_plan.py")
 
 
 def git(*args: str) -> str:
@@ -28,8 +29,10 @@ def judge(changed: list[str]) -> tuple[dict[str, bool], str]:
         return RUN_ALL, "변경 파일 없음 — 전부 실행"
     root = not all(is_unrelated(path) for path in changed)
     avm = any(path.startswith("avm_project/") or path in AVM_DEPENDENCIES for path in changed)
-    return ({"maars": root, "python": root, "avm": avm},
-            f"변경 {len(changed)}개 파일 — 루트 테스트 {'실행' if root else '불필요'}, AVM {'실행' if avm else '불필요'}")
+    frontend = any(path.startswith("avm_project/frontend/") or path in FRONTEND_DEPENDENCIES for path in changed)
+    plan = {"maars": root, "python": root, "avm": avm, "frontend": frontend}
+    wanted = ", ".join(name for name, run in plan.items() if run) or "없음"
+    return plan, f"변경 {len(changed)}개 파일 — 실행 대상: {wanted}"
 
 
 def decide(env: dict[str, str]) -> tuple[dict[str, bool], str]:

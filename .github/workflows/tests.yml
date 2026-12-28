@@ -69,6 +69,24 @@ jobs:
       - name: 테스트
         run: python -m pytest tests/ -q
 
+  evaluation-report-tests:
+    needs: plan
+    # 계획 단계가 실패하면 출력이 비어 그대로 실행한다
+    if: ${{ !cancelled() && needs.plan.outputs.run != 'false' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: evaluation-report-analysis
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 의존성 설치
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: 테스트
+        run: python -m pytest tests/ -q -p no:cacheprovider
+
   drive-audit-windows:
     needs: plan
     # 계획 단계가 실패하면 출력이 비어 그대로 실행한다
@@ -89,7 +107,7 @@ jobs:
 
   # 브랜치 보호를 켤 때는 이 이름을 필수 체크로 건다. 건너뛴 작업의 이름은 만들어지지 않기 때문이다.
   python-tests-result:
-    needs: [plan, test, test-without-optional-deps, drive-audit-windows]
+    needs: [plan, test, test-without-optional-deps, drive-audit-windows, evaluation-report-tests]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -97,7 +115,7 @@ jobs:
         env:
           PLAN: ${{ needs.plan.result }}
           WANTED: ${{ needs.plan.outputs.run }}
-          RESULTS: ${{ needs.test.result }} ${{ needs.test-without-optional-deps.result }} ${{ needs.drive-audit-windows.result }}
+          RESULTS: ${{ needs.test.result }} ${{ needs.test-without-optional-deps.result }} ${{ needs.drive-audit-windows.result }} ${{ needs.evaluation-report-tests.result }}
         run: |
           [ "$PLAN" = "success" ] || { echo "::error::계획 단계가 $PLAN"; exit 1; }
           for result in $RESULTS; do
