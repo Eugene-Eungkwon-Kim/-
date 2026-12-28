@@ -7,7 +7,7 @@ import argparse
 from pathlib import Path
 
 
-def _run(script, *args):
+def _run(script: str, *args: str) -> int:
     """같은 파이썬으로 이 폴더의 스크립트를 실행하고 종료 코드를 돌려준다."""
     path = Path(__file__).resolve().with_name(script)
     return subprocess.run([sys.executable, str(path), *args]).returncode

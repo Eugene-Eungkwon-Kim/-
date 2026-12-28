@@ -8,6 +8,7 @@ import json
 import os
 from datetime import datetime
 from pathlib import Path
+from typing import TextIO
 
 JOURNAL_NAME = ".phonesort_journal.jsonl"
 
@@ -91,7 +92,7 @@ class Journal:
         self._handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
         self._handle.flush()
 
-    def _open_for_append(self):
+    def _open_for_append(self) -> TextIO:
         """앞선 실행이 줄 중간에서 끊겼으면 줄을 바꾼 뒤 쓴다. 안 그러면 새 기록까지 깨진다."""
         cut = False
         if self.path.exists() and self.path.stat().st_size:
