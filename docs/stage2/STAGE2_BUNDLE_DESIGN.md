@@ -99,3 +99,22 @@ WP1~3은 코드 변경이라 별도 승인이 필요하다. 연구 신원 해시
 2. WP1~3(코드 변경)을 클라우드에서 먼저 진행해도 되는가. 데이터 없이 합성 데이터로 테스트만 한다.
 3. 시도 계획(1=전체, 2·3=결함 수정/기여도 확인)과 실패 시 규칙(같은 검증 구간으로 더 조정하지 않음)에 동의하는가.
 4. 이 연구를 PC에서 실행할 때 PC의 Claude에게 넘길 지시문을 WP3 이후 별도로 작성해도 되는가.
+
+## 8. 구현 상태 (WP1~3 완료, 합성 데이터 테스트만)
+
+| 작업 | 변경 | 테스트 |
+|---|---|---|
+| WP1 | `avm_project/scripts/build_stage2_features.py`: `--with-complex-ref`(B2). 기본 출력 `rtms_stage2_bundle`. 이미 있는 산출물은 덮어쓰지 않음(종료 코드 75) | `tests/test_build_stage2_features.py` (미래 불변, 창 경계, 시장 지수 대체, 결측 없음, 덮어쓰기 금지) |
+| WP2 | `avm_project/scripts/real_data_eval.py`: `--target-transform {none,log}`(B1), 모델별 `by_complex_novelty`(B3). 변환이 `none`이 아니면 `configuration.target_transform`에 들어가 최종이 개발과 다르면 거부됨 | `tests/test_stage2_bundle_eval.py` |
+| WP3 | `avm_project/scripts/stage1_report_check.py`: 새 필드 검증(허용 키만, 개별 정보 금지), 신규/기존 단지 표, 신규 MAPE ≥ 기존 × 1.5 경고(참고 기준) | 같은 파일 |
+
+- 1단계·2단계 관련 테스트 282개 통과. 기존 테스트 중 보고서 키 집합과 채점 행 수를 엄격히 보던 단언 두 곳을 새 필드에 맞게 고쳤다(`tests/test_real_data_holdout.py`).
+- 보고서 모양이 바뀌었으므로(`by_complex_novelty`) **이전 연구(1·2단계)의 저널은 새 코드로 이어 쓸 수 없다.** 새 연구만 새 코드로 돌린다.
+- 이 변경은 연구 신원에 포함되는 `real_data_eval.py`를 바꾼다. 연구 시작 전에 **변경을 확정**하고 시작 후에는 코드를 고치지 않는다.
+
+### PC 실행 순서 (WP4, 승인 후)
+1. 이 브랜치를 가져온다. 저장소 테스트를 먼저 돌려 통과를 확인한다.
+2. `python scripts/build_stage2_features.py --data-root <loan4u_avm_data> --with-complex-ref` → 마지막 줄 `features:`를 그대로 피처 목록으로 쓴다.
+3. 새 `--study-dir`, 새 `--ledger`, `--manifest <data-root>/rtms_stage2_bundle/manifest.json --table trades`로 `real_data_eval.py --phase development --target-transform log --audit-threshold group_overlap=1.00`을 실행한다(시도 1).
+4. `stage1_report_check.py`로 보고서를 확인하고 3절 규칙대로 판정한다. 시도 2·3은 결함 수정과 기여도 확인에만 쓴다.
+5. 최종 홀드아웃은 열지 않는다. 별도 승인 후에만 `--phase final --approved-attempt N --target-transform log`.

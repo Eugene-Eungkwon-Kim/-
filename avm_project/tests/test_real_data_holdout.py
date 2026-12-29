@@ -66,9 +66,10 @@ def test_development_never_scores_or_validates_test_even_if_test_poisoned(fast, 
         assert report["holdout_accessed"] is False
         assert report["gate"]["test_opened"] is False
         assert report["leakage"]["holdout_group_audit"] == "deferred"
-        assert set(report["models"]["dummy"]) == {"validation", "gate_reasons"}
+        assert set(report["models"]["dummy"]) == {"validation", "gate_reasons", "by_complex_novelty"}
         assert set(report["validation"]) == {"train", "validation"}
-    assert calls == [15] * 4
+    # 전체 검증 구간 채점은 실행마다 한 번, 신규/기존 단지 집계는 검증 행의 부분집합만 쓴다.
+    assert set(calls) == {15}
 
 
 def test_three_development_attempts_and_one_final_then_closed(tmp_path, fast):
@@ -84,7 +85,7 @@ def test_three_development_attempts_and_one_final_then_closed(tmp_path, fast):
     assert final["gate_scope"] == "test" and final["holdout_accessed"]
     assert final["gate"]["test_opened"] and final["final_claim_consumed"]
     assert final["verdict"] in {"CLEAN_PASS", "CLEAN_FAIL"}
-    assert set(final["models"]["dummy"]) == {"validation", "test", "gate_reasons"}
+    assert set(final["models"]["dummy"]) == {"validation", "test", "gate_reasons", "by_complex_novelty"}
     assert (kwargs["study_dir"] / "final.claim.json").exists()
     for opts in ({}, {"phase": "final", "approved_attempt": 2}):
         with pytest.raises(DataValidationError, match="consumed"):
