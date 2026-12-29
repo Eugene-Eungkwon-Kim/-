@@ -12,8 +12,16 @@ from typing import Any, Iterator
 
 from exceptions import DataValidationError
 
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
+
 MAX_DEVELOPMENT_ATTEMPTS = 3
 SCHEMA = "avm.stage1.study.v1"
+LOCK_MARKER = b"avm.study.lock.v2\n"
+# Windows 잠금은 읽기까지 막으므로, 표식이 있는 앞부분을 피해 파일 끝 너머 한 바이트를 잠근다.
+LOCK_OFFSET = 1 << 20
 
 
 def file_digest(path: Path) -> str:
@@ -49,21 +57,58 @@ def _write_once(path: Path, value: dict) -> None:
         raise DataValidationError("Cannot create immutable study evidence") from exc
 
 
+def _try_lock(fd: int) -> None:
+    """프로세스가 죽으면 운영체제가 풀어 주는 잠금. 이미 잡혀 있으면 OSError."""
+    if os.name == "nt":
+        os.lseek(fd, LOCK_OFFSET, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock(fd: int) -> None:
+    """Windows 는 닫기 전에 명시적으로 풀지 않으면 해제 시점이 보장되지 않는다."""
+    if os.name == "nt":
+        os.lseek(fd, LOCK_OFFSET, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
+def _open_lock(path: Path) -> int:
+    """잠금을 잡은 파일 기술자. 표식 없는 기존 파일은 이전 버전의 것이라 자동 복구하지 않는다."""
+    flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
+    try:
+        fd, created = os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o600), True
+    except FileExistsError:
+        fd, created = os.open(path, flags), False
+    try:
+        _try_lock(fd)
+        if created:
+            os.lseek(fd, 0, os.SEEK_SET)  # Windows 잠금이 위치를 옮겨 놓는다.
+            os.write(fd, LOCK_MARKER)
+            os.fsync(fd)
+        else:
+            os.lseek(fd, 0, os.SEEK_SET)
+            if os.read(fd, len(LOCK_MARKER)) != LOCK_MARKER:
+                raise DataValidationError("Study locked by an earlier version; stale lock requires custodian review")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 @contextmanager
 def study_lock(directory: Path) -> Iterator[None]:
+    """잠금 파일은 지우지 않는다. 지우면 먼저 연 프로세스와 새 파일을 만든 프로세스가 함께 잠글 수 있다."""
     directory.mkdir(parents=True, exist_ok=True)
-    lock = directory / "study.lock"
     try:
-        with lock.open("x", encoding="utf-8") as handle:
-            handle.write("Evaluation in progress; stale lock requires custodian review.\n")
-            handle.flush()
-            os.fsync(handle.fileno())
+        fd = _open_lock(directory / "study.lock")
     except OSError as exc:
         raise DataValidationError("Study locked or unavailable") from exc
     try:
         yield
     finally:
-        lock.unlink()
+        _unlock(fd)
+        os.close(fd)
 
 
 class Study:
@@ -78,8 +123,16 @@ class Study:
             _write_once(path, expected)
         if _load(path) != expected:
             raise DataValidationError("Study identity changed; holdout must not be reselected")
+        self._mark_orphans()
         if (directory / "final.claim.json").exists() or (directory / "final.report.json").exists():
             raise DataValidationError("Final holdout already consumed; no further evaluation")
+
+    def _mark_orphans(self) -> None:
+        """잠금을 잡았는데 보고서도 흔적도 없는 청구는 프로세스가 죽은 것이다. 소진 상태는 그대로 둔다."""
+        for claim in sorted(self.directory.glob("*.claim.json")):
+            label = claim.name.removesuffix(".claim.json")
+            if not any((self.directory / f"{label}.{kind}.json").exists() for kind in ("report", "abort")):
+                self.record_abort(label, "ProcessEnded", "claimed run ended without a report")
 
     def claim_development(self, config: dict) -> int:
         claims = sorted(self.directory.glob("attempt-*.claim.json"))

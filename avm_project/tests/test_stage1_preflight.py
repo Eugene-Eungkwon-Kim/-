@@ -17,13 +17,13 @@ from tests.test_real_data_holdout import fixture as make_fixture, frame
 @pytest.fixture
 def fast(monkeypatch):
     for name in ("audit_correlations", "audit_feature_dependence", "audit_split_gap"):
-        monkeypatch.setattr(ev, name, lambda *_: [])
+        monkeypatch.setattr(ev, name, lambda *_, **__: [])
     monkeypatch.setattr(ev, "model_registry", lambda: {"dummy": DummyRegressor()})
 
 
 def journal(args: dict) -> list[str]:
     study = args["study_dir"]
-    return sorted(path.name for path in study.iterdir()) if study.exists() else []
+    return sorted(path.name for path in study.iterdir() if path.name != "study.lock") if study.exists() else []
 
 
 def with_bad_dates(count: int) -> pd.DataFrame:

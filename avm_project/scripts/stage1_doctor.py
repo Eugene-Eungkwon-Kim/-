@@ -21,6 +21,7 @@ from typing import Optional, Sequence
 from console import tolerate_console_encoding
 from data_locator import resolve_data_root
 from exceptions import DataRootNotFoundError, DataValidationError
+from holdout_state import LOCK_MARKER
 from rtms_keys import KEY_ENV_VARS
 
 EXIT_OK, EXIT_BLOCKED = 0, 75
@@ -188,6 +189,16 @@ def check_collector(repo: Path) -> tuple[list[str], list[str]]:
     return ["실거래 테이블 없음 → 국토부에서 직접 수집 가능(지침서 S1-2). 키가 유효한지는 수집해 봐야 안다"], []
 
 
+def check_lock(home: Path) -> list[str]:
+    """이전 형식의 잠금은 평가 중이거나 강제 종료 흔적이다. 둘 다 다음 실행이 거부된다."""
+    lock = home / "avm_work" / "stage1-study" / "study.lock"
+    try:
+        stale = lock.is_file() and not lock.read_bytes().startswith(LOCK_MARKER)
+    except OSError:
+        stale = True
+    return ["저널 잠금 있음(평가 실행 중이거나 강제 종료 흔적) — 지우지 말고 검토자 확인"] if stale else []
+
+
 def check_journal(home: Path) -> str:
     study = home / "avm_work" / "stage1-study"
     attempts = len(list(study.glob("attempt-*.claim.json"))) if study.is_dir() else 0
@@ -208,6 +219,7 @@ def diagnose(explicit: Optional[str], repo: Path, home: Path) -> tuple[list[str]
         lines += part_lines
         blockers += part_blockers
     lines.append(check_journal(home))
+    blockers += check_lock(home)
     lines.append("진단: " + ("; ".join(blockers) if blockers else "시작 가능"))
     return lines, blockers
 
