@@ -1,0 +1,100 @@
+{
+  "phase": "development",
+  "boundaries": {
+    "train_end": "2025-06-25 00:00:00+00:00",
+    "validation_end": "2026-02-19 00:00:00+00:00"
+  },
+  "as_of": "2026-12-29",
+  "timestamp_filter": {
+    "rows": 12372,
+    "invalid_rows": 0,
+    "error_rate": 0.0
+  },
+  "gate_scope": "validation",
+  "holdout_accessed": false,
+  "final_claim_consumed": false,
+  "data": {
+    "rows": 10512,
+    "date_range": [
+      "2022-05-02 00:00:00+00:00",
+      "2026-02-19 00:00:00+00:00"
+    ],
+    "scope": "development"
+  },
+  "validation": {
+    "train": {
+      "rows": 8657,
+      "invalid_rows": 0,
+      "error_rate": 0.0,
+      "violations": []
+    },
+    "validation": {
+      "rows": 1855,
+      "invalid_rows": 0,
+      "error_rate": 0.0,
+      "violations": []
+    }
+  },
+  "rules_source": "DEVELOPMENT_DEFAULTS_NOT_RUNBOOK",
+  "leakage": {
+    "flags": [
+      {
+        "check": "group_overlap",
+        "ratio": 0.9719676549865229,
+        "overlap_count": 1803,
+        "split": "train_val"
+      }
+    ],
+    "thresholds": {
+      "correlation": 0.95,
+      "dependence": 0.1,
+      "split_gap": 0.1,
+      "group_overlap": 0.3
+    },
+    "overridden": [],
+    "holdout_group_audit": "deferred"
+  },
+  "models": {},
+  "operational_validation": false,
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "LEAKAGE_SUSPECTED"
+    ],
+    "test_opened": false,
+    "provisional": false
+  },
+  "verdict": "BLOCKED(LEAKAGE_SUSPECTED)",
+  "configuration": {
+    "features": [
+      "area",
+      "floor",
+      "build_year",
+      "ref_ppa",
+      "ref_value",
+      "dong_00",
+      "dong_01",
+      "dong_02",
+      "dong_03",
+      "dong_04",
+      "dong_05",
+      "dong_06",
+      "dong_07",
+      "dong_08",
+      "dong_09",
+      "dong_10",
+      "dong_11",
+      "dong_12",
+      "dong_13"
+    ],
+    "audit_thresholds": {
+      "correlation": 0.95,
+      "dependence": 0.1,
+      "split_gap": 0.1,
+      "group_overlap": 0.3
+    }
+  },
+  "snapshot_sha256": "e7e6820c98373e28352fd1b62b9369d726a04ef20a7eb6be51e08b82132e8a24",
+  "attempt": 1,
+  "ledger_recorded": true
+}

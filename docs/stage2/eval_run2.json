@@ -1,0 +1,188 @@
+{
+  "phase": "development",
+  "boundaries": {
+    "train_end": "2025-06-25 00:00:00+00:00",
+    "validation_end": "2026-02-19 00:00:00+00:00"
+  },
+  "as_of": "2026-12-29",
+  "timestamp_filter": {
+    "rows": 12372,
+    "invalid_rows": 0,
+    "error_rate": 0.0
+  },
+  "gate_scope": "validation",
+  "holdout_accessed": false,
+  "final_claim_consumed": false,
+  "data": {
+    "rows": 10512,
+    "date_range": [
+      "2022-05-02 00:00:00+00:00",
+      "2026-02-19 00:00:00+00:00"
+    ],
+    "scope": "development"
+  },
+  "validation": {
+    "train": {
+      "rows": 8657,
+      "invalid_rows": 0,
+      "error_rate": 0.0,
+      "violations": []
+    },
+    "validation": {
+      "rows": 1855,
+      "invalid_rows": 0,
+      "error_rate": 0.0,
+      "violations": []
+    }
+  },
+  "rules_source": "DEVELOPMENT_DEFAULTS_NOT_RUNBOOK",
+  "leakage": {
+    "flags": [],
+    "thresholds": {
+      "correlation": 0.95,
+      "dependence": 0.1,
+      "split_gap": 0.1,
+      "group_overlap": 1.0
+    },
+    "overridden": [
+      "group_overlap"
+    ],
+    "holdout_group_audit": "deferred"
+  },
+  "models": {
+    "linear": {
+      "validation": {
+        "r2": 0.49526720063513274,
+        "mape": 0.5030181027194337,
+        "mae": 947345384.891792,
+        "discrepancy": 50.301810271943374,
+        "median_discrepancy": 30.527733805537682
+      },
+      "gate_reasons": [
+        "R² 0.4953 <= 0.84",
+        "MAPE 0.5030 >= 0.105"
+      ]
+    },
+    "decision_tree": {
+      "validation": {
+        "r2": 0.8302390093434406,
+        "mape": 0.22641799068883356,
+        "mae": 522921968.7787068,
+        "discrepancy": 22.641799068883355,
+        "median_discrepancy": 16.37959866220736
+      },
+      "gate_reasons": [
+        "R² 0.8302 <= 0.84",
+        "MAPE 0.2264 >= 0.105"
+      ]
+    },
+    "random_forest": {
+      "validation": {
+        "r2": 0.8931556293288301,
+        "mape": 0.18185389224993592,
+        "mae": 412705245.5644422,
+        "discrepancy": 18.185389224993592,
+        "median_discrepancy": 12.383613583910316
+      },
+      "gate_reasons": [
+        "MAPE 0.1819 >= 0.105"
+      ]
+    },
+    "gradient_boosting": {
+      "validation": {
+        "r2": 0.8490391992743737,
+        "mape": 0.2703055234324884,
+        "mae": 518046175.5158697,
+        "discrepancy": 27.030552343248846,
+        "median_discrepancy": 16.787542993109934
+      },
+      "gate_reasons": [
+        "MAPE 0.2703 >= 0.105"
+      ]
+    },
+    "xgboost": {
+      "validation": {
+        "r2": 0.9053657054901123,
+        "mape": 0.17612965404987335,
+        "mae": 379342368.0,
+        "discrepancy": 17.612966494827646,
+        "median_discrepancy": 11.969373866666666
+      },
+      "gate_reasons": [
+        "MAPE 0.1761 >= 0.105"
+      ]
+    },
+    "lightgbm": {
+      "validation": {
+        "r2": 0.8897030067635939,
+        "mape": 0.2016303313373768,
+        "mae": 414114921.70897424,
+        "discrepancy": 20.163033133737677,
+        "median_discrepancy": 13.288046444319246
+      },
+      "gate_reasons": [
+        "MAPE 0.2016 >= 0.105"
+      ]
+    },
+    "voting": {
+      "validation": {
+        "r2": 0.8698965922276622,
+        "mape": 0.22867963018363102,
+        "mae": 468341624.6309859,
+        "discrepancy": 22.867963018363103,
+        "median_discrepancy": 14.839012603412852
+      },
+      "gate_reasons": [
+        "MAPE 0.2287 >= 0.105"
+      ]
+    }
+  },
+  "operational_validation": false,
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "linear",
+      "decision_tree",
+      "random_forest",
+      "gradient_boosting",
+      "xgboost",
+      "lightgbm",
+      "voting"
+    ],
+    "test_opened": false,
+    "provisional": true
+  },
+  "verdict": "DEVELOPMENT_PROVISIONAL",
+  "configuration": {
+    "features": [
+      "area",
+      "floor",
+      "build_year",
+      "ref_ppa",
+      "ref_value",
+      "dong_00",
+      "dong_01",
+      "dong_02",
+      "dong_03",
+      "dong_04",
+      "dong_05",
+      "dong_06",
+      "dong_07",
+      "dong_08",
+      "dong_09",
+      "dong_10",
+      "dong_11",
+      "dong_12",
+      "dong_13"
+    ],
+    "audit_thresholds": {
+      "correlation": 0.95,
+      "dependence": 0.1,
+      "split_gap": 0.1,
+      "group_overlap": 1.0
+    }
+  },
+  "snapshot_sha256": "e7e6820c98373e28352fd1b62b9369d726a04ef20a7eb6be51e08b82132e8a24",
+  "attempt": 2,
+  "ledger_recorded": true
+}
