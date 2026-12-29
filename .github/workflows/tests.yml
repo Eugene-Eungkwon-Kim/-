@@ -5,8 +5,57 @@ on:
     branches: ["**"]
   pull_request:
 
+# 같은 브랜치·PR 에 새 커밋이 오면 이전 실행을 취소한다. 기본 브랜치는 취소하지 않는다.
+concurrency:
+  # 기본 브랜치는 실행마다 다른 그룹이라 대기 중인 실행도 밀려나지 않는다
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref_name == github.event.repository.default_branch && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref_name != github.event.repository.default_branch }}
+
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.plan.outputs.python }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SHA: ${{ github.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/scripts/ci_plan.py
+
+  # 브랜치 보호를 켤 때는 이 이름을 필수 체크로 건다. 건너뛴 작업의 이름은 만들어지지 않기 때문이다.
+  python-tests-result:
+    needs: [plan, test, test-without-optional-deps, drive-audit-windows, evaluation-report-tests]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 결과 확인 (실패·취소는 실패, 계획된 건너뜀만 통과)
+        env:
+          PLAN: ${{ needs.plan.result }}
+          WANTED: ${{ needs.plan.outputs.run }}
+          RESULTS: ${{ needs.test.result }} ${{ needs.test-without-optional-deps.result }} ${{ needs.drive-audit-windows.result }} ${{ needs.evaluation-report-tests.result }}
+        run: |
+          [ "$PLAN" = "success" ] || { echo "::error::계획 단계가 $PLAN"; exit 1; }
+          for result in $RESULTS; do
+            if [ "$result" = "success" ]; then continue; fi
+            if [ "$result" = "skipped" ] && [ "$WANTED" = "false" ]; then continue; fi
+            echo "::error::작업 결과 $result"; exit 1
+          done
+          if [ "$WANTED" = "false" ]; then
+            echo "::notice::테스트하지 않고 건너뜀 — 통과가 곧 시험 성공은 아니다"
+          fi
+
   test:
+    needs: plan
+    # 계획 단계가 실패하면 출력이 비어 그대로 실행한다
+    if: ${{ !cancelled() && needs.plan.outputs.run != 'false' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -25,6 +74,9 @@ jobs:
         run: python -m pytest tests/ -q
 
   test-without-optional-deps:
+    needs: plan
+    # 계획 단계가 실패하면 출력이 비어 그대로 실행한다
+    if: ${{ !cancelled() && needs.plan.outputs.run != 'false' }}
     # Pillow / pillow-heif 없이도 파일 수정 시각으로 동작해야 한다
     runs-on: ubuntu-latest
     steps:
@@ -39,7 +91,28 @@ jobs:
       - name: 테스트
         run: python -m pytest tests/ -q
 
+  evaluation-report-tests:
+    needs: plan
+    # 계획 단계가 실패하면 출력이 비어 그대로 실행한다
+    if: ${{ !cancelled() && needs.plan.outputs.run != 'false' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: evaluation-report-analysis
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 의존성 설치
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: 테스트
+        run: python -m pytest tests/ -q -p no:cacheprovider
+
   drive-audit-windows:
+    needs: plan
+    # 계획 단계가 실패하면 출력이 비어 그대로 실행한다
+    if: ${{ !cancelled() && needs.plan.outputs.run != 'false' }}
     # C:/E: 를 다루는 Windows 전용 도구 — 경로·읽기 전용 속성 동작이 리눅스와 다르다
     runs-on: windows-latest
     steps:
