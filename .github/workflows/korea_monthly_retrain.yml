@@ -1,8 +1,8 @@
 name: Korea Monthly Model Retraining
 
 on:
-  schedule:
-    - cron: '0 0 1 * *'  # 1st of each month at 00:00 UTC
+  # 월간 예약은 껐다: 합성 데이터만 학습한다(docs/AVM_AUDIT_2026_12_29.md).
+  # 실데이터 파이프라인으로 바꾸기 전에는 되살리지 않는다.
   workflow_dispatch:
 
 env:
