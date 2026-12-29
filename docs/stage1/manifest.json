@@ -1,0 +1,28 @@
+{
+  "schema": "avm.real-data.manifest.v1",
+  "tables": [
+    {
+      "name": "apt_trades",
+      "path": "snapshots_20261222/platform.db",
+      "source": {"format": "sqlite", "table": "tx_apt_bulk"},
+      "columns": {
+        "price": "price",
+        "tx_date": "trade_date",
+        "pnu": "complex_id",
+        "area_m2": "area",
+        "floor": "floor",
+        "build_year": "build_year",
+        "sido_code": "sido_code"
+      },
+      "dtypes": {
+        "price": "numeric",
+        "trade_date": "datetime",
+        "complex_id": "string",
+        "area": "numeric",
+        "floor": "numeric",
+        "build_year": "numeric",
+        "sido_code": "numeric"
+      }
+    }
+  ]
+}

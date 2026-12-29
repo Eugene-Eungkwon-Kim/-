@@ -1,0 +1,191 @@
+{
+  "phase": "development",
+  "boundaries": {
+    "train_end": "2025-06-25 00:00:00+00:00",
+    "validation_end": "2026-01-19 00:00:00+00:00"
+  },
+  "as_of": "2026-12-27",
+  "timestamp_filter": {
+    "rows": 1899243,
+    "invalid_rows": 0,
+    "error_rate": 0.0
+  },
+  "gate_scope": "validation",
+  "holdout_accessed": false,
+  "final_claim_consumed": false,
+  "data": {
+    "rows": 1584847,
+    "date_range": [
+      "2022-01-01 00:00:00+00:00",
+      "2026-01-19 00:00:00+00:00"
+    ],
+    "scope": "development"
+  },
+  "validation": {
+    "train": {
+      "rows": 1329222,
+      "invalid_rows": 24379,
+      "error_rate": 0.018340803868729227,
+      "violations": [
+        {
+          "rule": "missing_group_key",
+          "column": "complex_id",
+          "count": 24379
+        }
+      ]
+    },
+    "validation": {
+      "rows": 284543,
+      "invalid_rows": 4539,
+      "error_rate": 0.015951894792702686,
+      "violations": [
+        {
+          "rule": "missing_group_key",
+          "column": "complex_id",
+          "count": 4539
+        }
+      ]
+    }
+  },
+  "rules_source": "DEVELOPMENT_DEFAULTS_NOT_RUNBOOK",
+  "leakage": {
+    "flags": [],
+    "thresholds": {
+      "correlation": 0.95,
+      "dependence": 0.35,
+      "split_gap": 0.1,
+      "group_overlap": 1.0
+    },
+    "overridden": [
+      "dependence",
+      "group_overlap"
+    ],
+    "holdout_group_audit": "deferred"
+  },
+  "models": {
+    "linear": {
+      "validation": {
+        "r2": 0.28637799584734147,
+        "mape": 0.772031657910699,
+        "mae": 260112499.49276617,
+        "discrepancy": 77.20316579106989,
+        "median_discrepancy": 44.84404950575815
+      },
+      "gate_reasons": [
+        "R² 0.2864 <= 0.84",
+        "MAPE 0.7720 >= 0.105"
+      ]
+    },
+    "decision_tree": {
+      "validation": {
+        "r2": 0.6847806686589542,
+        "mape": 0.3468640868956653,
+        "mae": 161108969.1901552,
+        "discrepancy": 34.686408689566534,
+        "median_discrepancy": 25.16817780515348
+      },
+      "gate_reasons": [
+        "R² 0.6848 <= 0.84",
+        "MAPE 0.3469 >= 0.105"
+      ]
+    },
+    "random_forest": {
+      "validation": {
+        "r2": 0.7927820229807679,
+        "mape": 0.25897031289013045,
+        "mae": 126729463.34389196,
+        "discrepancy": 25.897031289013047,
+        "median_discrepancy": 17.72105346314529
+      },
+      "gate_reasons": [
+        "R² 0.7928 <= 0.84",
+        "MAPE 0.2590 >= 0.105"
+      ]
+    },
+    "gradient_boosting": {
+      "validation": {
+        "r2": 0.6396525920429648,
+        "mape": 0.3805964223352452,
+        "mae": 170317671.15024212,
+        "discrepancy": 38.05964223352452,
+        "median_discrepancy": 27.266804266198506
+      },
+      "gate_reasons": [
+        "R² 0.6397 <= 0.84",
+        "MAPE 0.3806 >= 0.105"
+      ]
+    },
+    "xgboost": {
+      "validation": {
+        "r2": 0.701032817363739,
+        "mape": 0.3268859203867585,
+        "mae": 154016358.00142232,
+        "discrepancy": 32.68859203867584,
+        "median_discrepancy": 23.733610414056532
+      },
+      "gate_reasons": [
+        "R² 0.7010 <= 0.84",
+        "MAPE 0.3269 >= 0.105"
+      ]
+    },
+    "lightgbm": {
+      "validation": {
+        "r2": 0.6779184256685191,
+        "mape": 0.35190724035120474,
+        "mae": 161746597.35925147,
+        "discrepancy": 35.19072403512047,
+        "median_discrepancy": 25.62191805660613
+      },
+      "gate_reasons": [
+        "R² 0.6779 <= 0.84",
+        "MAPE 0.3519 >= 0.105"
+      ]
+    },
+    "voting": {
+      "validation": {
+        "r2": 0.6876160027277145,
+        "mape": 0.3631893772459542,
+        "mae": 159117945.36444396,
+        "discrepancy": 36.31893772459543,
+        "median_discrepancy": 26.12682894612707
+      },
+      "gate_reasons": [
+        "R² 0.6876 <= 0.84",
+        "MAPE 0.3632 >= 0.105"
+      ]
+    }
+  },
+  "operational_validation": false,
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "linear",
+      "decision_tree",
+      "random_forest",
+      "gradient_boosting",
+      "xgboost",
+      "lightgbm",
+      "voting"
+    ],
+    "test_opened": false,
+    "provisional": true
+  },
+  "verdict": "DEVELOPMENT_PROVISIONAL",
+  "configuration": {
+    "features": [
+      "area",
+      "floor",
+      "build_year",
+      "sido_code"
+    ],
+    "audit_thresholds": {
+      "correlation": 0.95,
+      "dependence": 0.35,
+      "split_gap": 0.1,
+      "group_overlap": 1.0
+    }
+  },
+  "snapshot_sha256": "9d33b885f6b36154f6817de366c51594b41fc95f30edb0a022c731deb48d0563",
+  "attempt": 2,
+  "ledger_recorded": true
+}
