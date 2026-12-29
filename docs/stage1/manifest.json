@@ -1,0 +1,25 @@
+{
+  "schema": "avm.real-data.manifest.v1",
+  "tables": [
+    {
+      "name": "trades",
+      "path": "trades.csv",
+      "encoding": "utf-8",
+      "columns": {
+        "price": "price",
+        "trade_date": "trade_date",
+        "complex_id": "complex_id",
+        "area": "area",
+        "floor": "floor",
+        "build_year": "build_year"
+      },
+      "dtypes": {
+        "price": "numeric",
+        "trade_date": "datetime",
+        "area": "numeric",
+        "floor": "numeric",
+        "build_year": "numeric"
+      }
+    }
+  ]
+}
