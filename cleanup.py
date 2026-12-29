@@ -20,6 +20,7 @@ from datetime import datetime
 from collections import defaultdict
 
 from phonesort.categories import DEFAULT_CATEGORIES, by_extension
+from phonesort.console import tolerate_encoding
 from phonesort.hashing import group_duplicates
 
 # 삭제해도 안전한 캐시·썸네일 디렉토리 이름 (소문자 비교)
@@ -194,6 +195,15 @@ def count_empty_dirs(root: Path) -> list[Path]:
             empty.append(d)
 
     return empty
+
+
+def duplicate_candidates(data: dict) -> list[tuple[Path, int]]:
+    """캐시 파일은 어차피 지우므로 중복 판정에서 뺀다.
+
+    넣으면 캐시 사본이 보존본으로 뽑혀 진짜 파일이 중복으로, 보존본이 캐시로 모두 지워진다.
+    """
+    cached = {path for path, _ in data["cache_files"]}
+    return [item for item in data["files"] if item[0] not in cached]
 
 
 def find_duplicates(files: list[tuple[Path, int]]) -> tuple[list[list[Path]], int]:
@@ -427,6 +437,7 @@ def android_report() -> int:
 # ── 메인 ────────────────────────────────────────────────────────────────────
 
 def main():
+    tolerate_encoding()
     parser = argparse.ArgumentParser(
         description="휴대폰 저장공간 정리 — 용량 분석 및 중복·캐시 정리",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -499,7 +510,7 @@ def main():
         sys.exit(0)
 
     print(f"중복 검사 중: {len(data['files']):,}개 파일")
-    dup_groups, dup_bytes = find_duplicates(data["files"])
+    dup_groups, dup_bytes = find_duplicates(duplicate_candidates(data))
 
     print_report(root, data, dup_groups, dup_bytes, args.top, min_size)
 

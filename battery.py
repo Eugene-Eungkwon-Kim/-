@@ -22,6 +22,8 @@ import subprocess
 from pathlib import Path
 from datetime import datetime
 
+from phonesort.console import tolerate_encoding
+
 # dumpsys battery 의 health 코드
 BATTERY_HEALTH = {
     1: "알 수 없음", 2: "양호", 3: "과열", 4: "수명 종료",
@@ -558,6 +560,7 @@ def diagnose_iphone() -> dict | None:
 # ── 메인 ────────────────────────────────────────────────────────────────────
 
 def main():
+    tolerate_encoding()
     parser = argparse.ArgumentParser(
         description="휴대폰 배터리 효율 진단 및 최적화 조치 제시 (읽기 전용)",
         formatter_class=argparse.RawDescriptionHelpFormatter,

@@ -5,8 +5,10 @@
 """
 
 import json
+import os
 from datetime import datetime
 from pathlib import Path
+from typing import TextIO
 
 JOURNAL_NAME = ".phonesort_journal.jsonl"
 
@@ -23,7 +25,8 @@ class Journal:
         """저널을 한 줄씩 읽는다. 깨진 줄은 건너뛴다."""
         if not self.path.exists():
             return
-        for line in self.path.read_text(encoding="utf-8").splitlines():
+        # 글자 중간에서 잘린 줄이 있어도 나머지는 읽어야 한다
+        for line in self.path.read_text(encoding="utf-8", errors="replace").splitlines():
             line = line.strip()
             if not line:
                 continue
@@ -40,6 +43,14 @@ class Journal:
         """
         return {
             entry["source"] for entry in self._entries()
+            if entry.get("source") and entry.get("action") != "move-failed"
+        }
+
+    def completed_stats(self) -> dict[str, tuple[int, int] | None]:
+        """처리가 끝난 원본 경로 → 처리 당시의 (크기, 수정 시각). 옛 항목은 None."""
+        return {
+            entry["source"]: (entry["size"], entry["mtime_ns"]) if "mtime_ns" in entry else None
+            for entry in self._entries()
             if entry.get("source") and entry.get("action") != "move-failed"
         }
 
@@ -60,12 +71,13 @@ class Journal:
         return moves
 
     def record(self, action: str, source: Path, destination: Path | None = None,
-               digest: str | None = None) -> None:
+               digest: str | None = None, origin: os.stat_result | None = None) -> None:
+        """`origin` 은 옮기기 전 원본의 상태. 같은 이름의 새 파일을 구분하는 데 쓴다."""
         if not self.enabled:
             return
         if self._handle is None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self._handle = self.path.open("a", encoding="utf-8")
+            self._handle = self._open_for_append()
         entry = {
             "time": datetime.now().isoformat(timespec="seconds"),
             "action": action,
@@ -75,8 +87,22 @@ class Journal:
             entry["destination"] = str(destination)
         if digest is not None:
             entry["digest"] = digest
+        if origin is not None:
+            entry["size"], entry["mtime_ns"] = origin.st_size, origin.st_mtime_ns
         self._handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
         self._handle.flush()
+
+    def _open_for_append(self) -> TextIO:
+        """앞선 실행이 줄 중간에서 끊겼으면 줄을 바꾼 뒤 쓴다. 안 그러면 새 기록까지 깨진다."""
+        cut = False
+        if self.path.exists() and self.path.stat().st_size:
+            with self.path.open("rb") as existing:
+                existing.seek(-1, os.SEEK_END)
+                cut = existing.read(1) != b"\n"
+        handle = self.path.open("a", encoding="utf-8")
+        if cut:
+            handle.write("\n")
+        return handle
 
     def close(self) -> None:
         if self._handle is not None:

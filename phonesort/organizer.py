@@ -8,7 +8,9 @@
    삭제는 `--delete-duplicates` 를 켠 경우에만 한다.
 """
 
+import os
 import shutil
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable
@@ -115,10 +117,10 @@ class Organizer:
 
         files = collect_files(self.source, self.dest)
         if self.resume:
-            already_done = self.journal.completed_sources()
+            already_done = self.journal.completed_stats()
             if already_done:
                 before = len(files)
-                files = [f for f in files if str(f) not in already_done]
+                files = [f for f in files if not _recorded(f, already_done)]
                 self.stats.skipped = before - len(files)
                 self.log(f"저널 확인: 이미 처리된 {self.stats.skipped}개 건너뜀")
 
@@ -170,7 +172,7 @@ class Organizer:
             except OSError:
                 continue
             keeper = candidates.get(digest)
-            if keeper is None:
+            if keeper is None or not _still_holds(keeper, path, digest):
                 continue
             digests[path] = digest
             duplicate_of[path] = keeper
@@ -194,6 +196,7 @@ class Organizer:
             if path in duplicate_of:
                 continue  # 원본이 옮겨진 뒤 따로 처리한다
             try:
+                origin = path.stat()
                 category = classify(path)
                 target = self._destination_for(path, category)
                 if target == path:
@@ -216,7 +219,7 @@ class Organizer:
                 self.log(f"  [이동] {self._rel(path)}  →  {target.relative_to(self.dest)}")
                 if not self.dry_run:
                     self._move(path, target)
-                    self.journal.record("move", path, target, digests.get(path))
+                    self.journal.record("move", path, target, digests.get(path), origin)
                 moved_to[path] = target
                 self.stats.moved += 1
                 self.stats.count(category)
@@ -233,18 +236,24 @@ class Organizer:
                 self.log(f"  [보류] {path.name}: 원본 이동이 확인되지 않아 그대로 둡니다")
                 self.stats.errors += 1
                 continue
+            if _same_file(path, keeper):
+                # 보존본 자신이다. 대소문자를 가리지 않는 파일시스템에서는 경로가 달라도 같을 수 있다.
+                self.stats.skipped += 1
+                continue
             try:
+                origin = path.stat()
                 if self.delete_duplicates:
                     self.log(f"  [중복삭제] {self._rel(path)}  ←→  {keeper.name}")
                     if not self.dry_run:
                         path.unlink()
-                        self.journal.record("duplicate-delete", path, digest=digests.get(path))
+                        self.journal.record("duplicate-delete", path, digest=digests.get(path),
+                                            origin=origin)
                 else:
                     target = self._reserve(self.dest / DUPLICATES / path.name)
                     self.log(f"  [중복격리] {self._rel(path)}  →  {target.relative_to(self.dest)}")
                     if not self.dry_run:
                         self._move(path, target)
-                        self.journal.record("duplicate-quarantine", path, target, digests.get(path))
+                        self.journal.record("duplicate-quarantine", path, target, digests.get(path), origin)
                 self.stats.duplicates += 1
             except Exception as exc:
                 self.log(f"  [오류] {path.name}: {exc}")
@@ -293,7 +302,10 @@ class Organizer:
         expected_digest = hashing.full_digest(source) if self.verify else None
 
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(source), str(target))
+        try:
+            os.rename(source, target)
+        except OSError:  # 다른 드라이브
+            self._copy_then_remove(source, target, expected_size, expected_digest)
 
         # 이 지점부터는 원본이 이미 사라졌다. 검증에 실패해도 되돌릴 수 없으니
         # 최소한 저널에 남겨 어디로 갔는지, 왜 의심스러운지 추적 가능하게 한다.
@@ -303,6 +315,21 @@ class Organizer:
         if expected_digest is not None and hashing.full_digest(target) != expected_digest:
             self.journal.record("move-failed", source, target)
             raise OSError(f"내용 검증 실패: {target}")
+
+    def _copy_then_remove(self, source: Path, target: Path, size: int, digest: str | None) -> None:
+        """임시 이름으로 복사해 확인한 뒤에만 원본을 지운다.
+
+        디스크가 차거나 중간에 끊겨도 원본은 남고, 잘린 파일이 실제 이름으로 남지 않는다.
+        """
+        partial = target.with_name(f".partial-{uuid.uuid4().hex}")
+        try:
+            shutil.copy2(source, partial)
+            if partial.stat().st_size != size or (digest and hashing.full_digest(partial) != digest):
+                raise OSError(f"복사 검증 실패: {target}")
+            os.replace(partial, target)
+        finally:
+            partial.unlink(missing_ok=True)
+        source.unlink()
 
     # ── 뒷정리 ──────────────────────────────────────────────────────────────
 
@@ -316,6 +343,33 @@ class Organizer:
                 path.rmdir()
                 removed += 1
         return removed
+
+
+def _recorded(path: Path, done: dict[str, tuple[int, int] | None]) -> bool:
+    """같은 경로라도 크기·수정 시각이 다르면 새 파일이다(카메라 번호 초기화, 재추출).
+
+    지문이 없는 옛 저널 항목은 건너뛰지 않는다. 다시 처리해도 같은 내용은 중복으로 걸린다.
+    """
+    recorded = done.get(str(path))
+    if recorded is None:
+        return False
+    info = path.stat()
+    return recorded == (info.st_size, info.st_mtime_ns)
+
+
+def _still_holds(keeper: Path, path: Path, digest: str) -> bool:
+    """저널의 보존본이 다른 파일이고 지금도 같은 내용인지 확인한다."""
+    try:
+        return not _same_file(path, keeper) and hashing.full_digest(keeper) == digest
+    except OSError:
+        return False
+
+
+def _same_file(path: Path, keeper: Path) -> bool:
+    try:
+        return path.samefile(keeper)
+    except OSError:
+        return False
 
 
 def _default_classifier_factory(_files: list[Path]) -> Classifier:

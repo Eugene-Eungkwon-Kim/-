@@ -9,6 +9,8 @@
 
 import type { Pool } from 'pg';
 
+type Queryable = Pick<Pool, 'query'>;
+
 /**
  * 값 하나를 PostgreSQL 리터럴로 이스케이프한다.
  * (standard_conforming_strings=on 기준: 작은따옴표만 이중화하면 된다)
@@ -32,7 +34,7 @@ export function escapePgLiteral(value: unknown): string {
  * (SQLite 시절에는 이런 테이블이 사용자 데이터 내보내기 범위에 없었으므로,
  *  실제 사용자/도메인 테이블만 대상으로 유지한다.)
  */
-export async function listUserTables(pool: Pool): Promise<string[]> {
+export async function listUserTables(pool: Queryable): Promise<string[]> {
   const result = await pool.query(
     "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'schema_migrations'",
   );
@@ -43,7 +45,10 @@ export async function listUserTables(pool: Pool): Promise<string[]> {
  * FK 의존성 기준 위상 정렬: 참조되는(부모) 테이블이 먼저 온다.
  * 순환 참조가 있으면 에러를 던진다 (현재 스키마에는 없음).
  */
-export async function sortTablesByForeignKeys(pool: Pool, tables: string[]): Promise<string[]> {
+export async function sortTablesByForeignKeys(
+  pool: Queryable,
+  tables: string[],
+): Promise<string[]> {
   const dependsOn = new Map<string, Set<string>>();
   for (const table of tables) {
     const result = await pool.query(
@@ -85,7 +90,7 @@ export async function sortTablesByForeignKeys(pool: Pool, tables: string[]): Pro
 /**
  * 한 테이블의 모든 행을 INSERT 문 배열로 변환한다.
  */
-export async function exportTableInserts(pool: Pool, table: string): Promise<string[]> {
+export async function exportTableInserts(pool: Queryable, table: string): Promise<string[]> {
   const columnsResult = await pool.query(
     `SELECT column_name FROM information_schema.columns
      WHERE table_name = $1 AND table_schema = 'public'
@@ -104,10 +109,7 @@ export async function exportTableInserts(pool: Pool, table: string): Promise<str
   });
 }
 
-/**
- * 데이터베이스 전체를 FK-안전 순서의 PostgreSQL INSERT 스크립트로 변환한다.
- */
-export async function exportDatabaseInserts(pool: Pool): Promise<string> {
+async function exportSnapshot(pool: Queryable): Promise<string> {
   const tables = await sortTablesByForeignKeys(pool, await listUserTables(pool));
 
   const sections: string[] = [];
@@ -118,4 +120,19 @@ export async function exportDatabaseInserts(pool: Pool): Promise<string> {
   }
 
   return ['BEGIN;', '', ...sections, '', 'COMMIT;', ''].join('\n\n');
+}
+
+/**
+ * 데이터베이스 전체를 FK-안전 순서의 PostgreSQL INSERT 스크립트로 변환한다.
+ * 한 스냅샷에서 읽어야 도중에 들어온 행 때문에 외래키가 깨지지 않는다.
+ */
+export async function exportDatabaseInserts(pool: Pool): Promise<string> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    return await exportSnapshot(client);
+  } finally {
+    await client.query('ROLLBACK').catch(() => undefined);
+    client.release();
+  }
 }

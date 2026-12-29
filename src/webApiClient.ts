@@ -2,6 +2,8 @@
  * 브라우저에서 Fastify 서버(src/server)를 호출하는 최소 fetch 클라이언트.
  * 서버가 이미 ServiceResult<T> 형태로 응답하므로 여기서는 파싱만 한다.
  */
+import { withRefreshLease } from './refreshLease';
+
 export type ServiceResult<T> =
   { success: true; data: T } | { success: false; error: { code: string; message: string } };
 
@@ -39,7 +41,11 @@ export function getStoredUser(): UserProfile | null {
   return raw ? (JSON.parse(raw) as UserProfile) : null;
 }
 
+// 이 탭이 누구의 세션인지. 저장소는 탭끼리 함께 쓰므로 따로 기억한다
+let sessionUserId: string | null = getStoredUser()?.id ?? null;
+
 export function setStoredUser(user: UserProfile | null): void {
+  sessionUserId = user?.id ?? null;
   if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
   else localStorage.removeItem(USER_KEY);
 }
@@ -58,8 +64,21 @@ function clearAuthState(): void {
   setStoredUser(null);
 }
 
+/** 저장소에 이 탭의 것이 아닌 토큰이 있는가 (다른 탭이 갱신했거나 다시 로그인했다) */
+function storedByAnotherTab(): boolean {
+  const stored = localStorage.getItem(REFRESH_TOKEN_KEY);
+  return Boolean(stored) && stored !== refreshTokenValue;
+}
+
 function notifyForcedLogout(): void {
-  clearAuthState();
+  // 다른 탭의 로그인은 지우지 않고 이 탭만 로그아웃한다
+  if (storedByAnotherTab()) {
+    authToken = null;
+    refreshTokenValue = null;
+    sessionUserId = null;
+  } else {
+    clearAuthState();
+  }
   for (const cb of forcedLogoutListeners) cb();
 }
 
@@ -67,19 +86,60 @@ function authHeaders(): Record<string, string> {
   return authToken ? { Authorization: `Bearer ${authToken}` } : {};
 }
 
+let refreshing: Promise<boolean> | null = null;
+
+/** 동시에 401 을 받은 요청들이 갱신 하나를 함께 기다린다. 토큰은 한 번만 쓸 수 있다. */
+function tryRefresh(): Promise<boolean> {
+  refreshing ??= refreshAcrossTabs().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+/** Web Locks 가 있으면(https·localhost) 탭끼리도 한 번에 하나만 갱신한다 */
+async function refreshAcrossTabs(): Promise<boolean> {
+  const locks = globalThis.navigator?.locks;
+  return locks
+    ? await locks.request('maars.refresh', refreshOrAdopt)
+    : withRefreshLease(refreshOrAdopt);
+}
+
+/** 같은 사용자가 다른 탭에서 받은 토큰만 이어 쓴다 */
+function adoptStoredTokens(): boolean {
+  const access = localStorage.getItem(ACCESS_TOKEN_KEY);
+  if (!storedByAnotherTab() || !access || (getStoredUser()?.id ?? null) !== sessionUserId) {
+    return false;
+  }
+  authToken = access;
+  refreshTokenValue = localStorage.getItem(REFRESH_TOKEN_KEY);
+  return true;
+}
+
+async function refreshOrAdopt(): Promise<boolean> {
+  if (storedByAnotherTab()) return adoptStoredTokens();
+  return (await refreshOnce()) || adoptStoredTokens();
+}
+
 /** /api/auth/refresh를 raw fetch로만 호출한다 — request()를 거치면 401 재귀 위험이 생긴다 */
-async function tryRefresh(): Promise<boolean> {
-  if (!refreshTokenValue) return false;
+async function refreshOnce(): Promise<boolean> {
+  const sent = refreshTokenValue;
+  if (!sent) return false;
 
   const res = await fetch('/api/auth/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken: refreshTokenValue }),
+    body: JSON.stringify({ refreshToken: sent }),
   });
   if (res.status !== 200) return false;
 
   const body = (await res.json()) as ServiceResult<{ token: string; refreshToken: string }>;
   if (!body.success) return false;
+
+  // 기다리는 동안 로그아웃했거나 다시 로그인했으면 되살리지 않고 새 토큰을 폐기한다
+  if (localStorage.getItem(REFRESH_TOKEN_KEY) !== sent) {
+    await revokeOnServer(body.data.refreshToken);
+    return false;
+  }
 
   setAuthToken(body.data.token);
   setRefreshTokenValue(body.data.refreshToken);
@@ -102,7 +162,7 @@ async function request<T>(url: string, init: RequestInit): Promise<ServiceResult
       });
       return retryRes.json() as Promise<ServiceResult<T>>;
     }
-    notifyForcedLogout();
+    if (authToken) notifyForcedLogout();
   }
 
   return res.json() as Promise<ServiceResult<T>>;
@@ -151,14 +211,16 @@ export function login(email: string, password: string) {
   });
 }
 
+async function revokeOnServer(refreshToken: string): Promise<void> {
+  await fetch('/api/auth/logout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken }),
+  }).catch(() => undefined); // 서버 호출이 실패해도 클라이언트 로그아웃은 항상 진행한다
+}
+
 export async function logout(): Promise<void> {
-  if (refreshTokenValue) {
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken: refreshTokenValue }),
-    }).catch(() => undefined); // 서버 호출이 실패해도 클라이언트 로그아웃은 항상 진행한다
-  }
+  if (refreshTokenValue) await revokeOnServer(refreshTokenValue);
   clearAuthState();
 }
 

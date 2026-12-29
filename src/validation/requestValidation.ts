@@ -96,6 +96,24 @@ export function validateLogin(input: unknown): void {
   }
 }
 
+const PAYMENT_STATUSES = ['completed', 'failed', 'pending'];
+
+/** 문자열 "100" 은 숫자로 치지 않는다. 그대로 저장되면 잔액이 문자열로 이어 붙는다. */
+function asNumber(value: unknown): number {
+  return typeof value === 'number' ? value : Number.NaN;
+}
+
+/**
+ * 날짜 부분을 서버가 있는 곳의 오늘과 비교한다. `new Date('YYYY-MM-DD')` 는 UTC 자정이라
+ * UTC 보다 앞선 시간대에서는 오늘이 미래가 된다.
+ */
+function isAfterToday(isoDate: string): boolean {
+  const now = new Date();
+  const two = (n: number): string => String(n).padStart(2, '0');
+  const today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  return isoDate.slice(0, 10) > today;
+}
+
 /**
  * POST /api/loans — 대출 신청 입력 검증
  */
@@ -112,7 +130,7 @@ export function validateLoanApplication(input: unknown): void {
   }
 
   // originalAmount: 양수, 1,000 ~ 1,000,000,000
-  const originalAmount = Number(data.originalAmount);
+  const originalAmount = asNumber(data.originalAmount);
   if (!Number.isInteger(originalAmount) || originalAmount < 1000 || originalAmount > 1000000000) {
     throw new ValidationError('originalAmount must be an integer between 1000 and 1000000000');
   }
@@ -124,7 +142,7 @@ export function validateLoanApplication(input: unknown): void {
   }
 
   // termMonths: 12 ~ 600
-  const termMonths = Number(data.termMonths);
+  const termMonths = asNumber(data.termMonths);
   if (!Number.isInteger(termMonths) || termMonths < 12 || termMonths > 600) {
     throw new ValidationError('termMonths must be an integer between 12 and 600');
   }
@@ -151,23 +169,27 @@ export function validateLoanPayment(input: unknown): void {
   const data = input as Record<string, unknown>;
 
   // principal: 양수
-  const principal = Number(data.principal);
+  const principal = asNumber(data.principal);
   if (!Number.isFinite(principal) || principal <= 0) {
     throw new ValidationError('principal must be a positive number');
   }
 
   // interest: 0 이상
-  const interest = Number(data.interest);
+  const interest = asNumber(data.interest);
   if (!Number.isFinite(interest) || interest < 0) {
     throw new ValidationError('interest must be a non-negative number');
   }
 
   // fees (optional): 0 이상
   if (data.fees !== undefined && data.fees !== null) {
-    const fees = Number(data.fees);
+    const fees = asNumber(data.fees);
     if (!Number.isFinite(fees) || fees < 0) {
       throw new ValidationError('fees must be a non-negative number');
     }
+  }
+
+  if (data.status !== undefined && !PAYMENT_STATUSES.includes(data.status as string)) {
+    throw new ValidationError(`status must be one of: ${PAYMENT_STATUSES.join(', ')}`);
   }
 
   // paymentDate: ISO 8601 형식, 미래 날짜 불가
@@ -175,10 +197,7 @@ export function validateLoanPayment(input: unknown): void {
     throw new ValidationError('paymentDate must be a valid ISO 8601 date');
   }
 
-  const paymentDate = new Date(data.paymentDate as string);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  if (paymentDate > today) {
+  if (isAfterToday(data.paymentDate as string)) {
     throw new ValidationError('paymentDate cannot be in the future');
   }
 }
@@ -205,7 +224,7 @@ export function validateTransaction(input: unknown): void {
   }
 
   // amount: 양수, 최대 10,000,000
-  const amount = Number(data.amount);
+  const amount = asNumber(data.amount);
   if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
     throw new ValidationError('amount must be a positive number not exceeding 10000000');
   }
@@ -215,10 +234,7 @@ export function validateTransaction(input: unknown): void {
     throw new ValidationError('occurredAt must be a valid ISO 8601 date');
   }
 
-  const occurredAt = new Date(data.occurredAt as string);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  if (occurredAt > today) {
+  if (isAfterToday(data.occurredAt as string)) {
     throw new ValidationError('occurredAt cannot be in the future');
   }
 }
