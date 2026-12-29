@@ -490,3 +490,75 @@ def test_check_skips_items_already_restored(pc: Pc) -> None:
     _moved_folder(pc)
     assert _restore(pc) == 0
     assert oc.main(["check", str(pc.out)]) == 0
+
+
+# ── Codex DB 대조 (move_codex_db.py 의 기록 형식) ────────────────────────────
+
+def _db_entry(files: list[tuple[Path, Path, bytes]]) -> str:
+    rows = [{"원본": str(src), "사본": str(dst), "크기": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            for src, dst, data in files]
+    lines = [{"상태": "대조완료", "파일": rows, "시각": "t"}, {"상태": "완료", "세트": str(files[0][0]), "MB": 0.1, "시각": "t"}]
+    return "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines)
+
+
+@pytest.fixture
+def moved_db(tmp_path: Path) -> tuple[Path, Path, str]:
+    """(기록 파일, 옮긴 폴더, 되돌린 뒤의 기록 줄)"""
+    source, moved, log = tmp_path / "C" / "db", tmp_path / "E" / "db", tmp_path / "codex_db_이동기록.jsonl"
+    moved.mkdir(parents=True)
+    files = [("issued.sqlite", b"db" * 500), ("issued.sqlite-wal", b""), ("issued.sqlite-shm", b"s" * 32)]
+    for name, data in files:
+        (moved / name).write_bytes(data)
+    log.write_text(_db_entry([(source / n, moved / n, d) for n, d in files]), encoding="utf-8")
+    return log, moved, _db_entry([(moved / n, source / n, d) for n, d in files])
+
+
+def _check_db(log: Path, *extra: str) -> int:
+    return oc.main(["check-db", str(log), *extra])
+
+
+def test_check_db_passes_and_writes_nothing(moved_db: tuple[Path, Path, str]) -> None:
+    log, moved, _ = moved_db
+    before = {p: (p.read_bytes(), p.stat().st_mtime) for p in [log, *moved.iterdir()]}
+    assert _check_db(log) == 0 and _check_db(log, "--full") == 0
+    assert {p: (p.read_bytes(), p.stat().st_mtime) for p in [log, *moved.iterdir()]} == before
+
+
+def test_check_db_finds_missing_resized_and_corrupt(moved_db: tuple[Path, Path, str],
+                                                    capsys: pytest.CaptureFixture[str]) -> None:
+    log, moved, _ = moved_db
+    db, shm = moved / "issued.sqlite", moved / "issued.sqlite-shm"
+    db.write_bytes(b"DB" + b"db" * 499)
+    assert _check_db(log) == 0, "크기가 같은 손상은 --full 에서만 드러난다"
+    assert _check_db(log, "--full") == 3 and "내용이 달라짐" in capsys.readouterr().out
+    db.write_bytes(b"short")
+    shm.unlink()
+    assert _check_db(log) == 3
+    out = capsys.readouterr().out
+    assert "크기가 다름" in out and "사라짐" in out and "문제 2개" in out
+
+
+def test_check_db_skips_restored_files(moved_db: tuple[Path, Path, str]) -> None:
+    log, moved, back = moved_db
+    first = log.read_text(encoding="utf-8")
+    for path in moved.iterdir():
+        path.unlink()
+    log.write_text(first + back, encoding="utf-8")
+    assert _check_db(log) == 1, "모두 되돌렸으면 대조할 것이 없다"
+    log.write_text(first + back + first, encoding="utf-8")
+    assert _check_db(log) == 3, "되돌린 뒤 다시 옮겼으면 다시 대조한다"
+
+
+def test_check_db_reports_broken_log(moved_db: tuple[Path, Path, str], tmp_path: Path) -> None:
+    log = moved_db[0]
+    with open(log, "ab") as fh:
+        fh.write(b'{"\xec\x83')
+    assert _check_db(log) == 3
+    assert _check_db(tmp_path / "없음.jsonl") == 1
+
+
+def test_check_db_stops_when_drive_drops(moved_db: tuple[Path, Path, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    log, moved, _ = moved_db
+    (moved / "issued.sqlite").unlink()
+    monkeypatch.setattr(oc.Path, "is_dir", lambda self: False)
+    assert _check_db(log) == 1
