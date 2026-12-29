@@ -137,3 +137,18 @@ class TestRealDataEvalCli:
 
         assert code == 75
         assert not out.exists()
+
+    def test_new_options_are_frozen_between_development_and_final(self, tmp_path, monkeypatch):
+        """--log-target, --test-start 는 저널에 고정되어 최종에서 달라지면 거부된다."""
+        data_root = _write_fixture(tmp_path, n=400, id_pool=6000, noise=8000)
+        audit = ("--audit-threshold", "dependence=10", "split_gap=10")
+        options = ("--log-target", "--test-start", "2024-11-01", *audit)
+        out = tmp_path / "dev.json"
+        assert _run_cli(monkeypatch, data_root, out, *options) in (0, 3)
+        report = json.loads(out.read_text(encoding="utf-8"))
+        assert report["leakage"]["flags"] == []
+        assert report["configuration"]["log_target"] is True
+        assert report["boundaries"]["validation_end"].startswith("2024-10-31")
+        final = ("--phase", "final", "--approved-attempt", "1")
+        assert _run_cli(monkeypatch, data_root, tmp_path / "changed.json", *final, *options[1:]) == 75  # log_target 만 뺌
+        assert _run_cli(monkeypatch, data_root, tmp_path / "final.json", *final, *options) in (0, 3)
