@@ -26,7 +26,7 @@ def _root(tmp_path: Path) -> Path:
 
 
 def _run(root: Path, *extra: str) -> int:
-    return prepare.main(["--data-root", str(root), "--test-start", "2025-11-01", "--end-month", "202512", *extra])
+    return prepare.main(["--data-root", str(root), "--start-month", "202501", "--test-start", "2025-11-01", "--end-month", "202512", *extra])
 
 
 def test_ready_prints_command(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
@@ -46,6 +46,17 @@ def test_unsettled_month_stops_before_building(tmp_path: Path) -> None:
     (root / "rtms_stage1" / "raw" / "11680_202512.csv").unlink()
     assert _run(root) == prepare.EXIT_SCHEMA
     assert not (root / "rtms_stage3").exists()
+
+
+def test_missing_training_month_stops_before_building(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    (root / "rtms_stage1" / "raw" / "11680_202503.csv").unlink()
+    assert _run(root) == prepare.EXIT_SCHEMA
+    assert not (root / "rtms_stage3").exists()
+
+
+def test_start_month_after_test_start_is_rejected(tmp_path: Path) -> None:
+    assert _run(_root(tmp_path), "--start-month", "202512") == prepare.EXIT_INPUT
 
 
 def test_bad_month_argument(tmp_path: Path) -> None:
