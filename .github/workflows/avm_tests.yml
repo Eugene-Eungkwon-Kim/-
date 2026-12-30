@@ -124,4 +124,4 @@ jobs:
           tests/test_real_data_eval_cli.py tests/test_real_data_holdout.py tests/test_study_ledger.py
           tests/test_stage1_cli_flow.py tests/test_stage1_cross_check.py tests/test_stage1_doctor.py
           tests/test_stage1_phase_bridge.py tests/test_stage1_preflight.py tests/test_stage1_report_check.py
-          tests/test_audit_thresholds.py tests/test_leakage_audit_group_overlap.py tests/test_collect_stage1_rtms.py tests/test_stage1_review_fixes.py tests/test_stage1_followups.py
+          tests/test_audit_thresholds.py tests/test_leakage_audit_group_overlap.py tests/test_collect_stage1_rtms.py tests/test_stage1_review_fixes.py tests/test_stage1_followups.py tests/test_build_stage1_snapshot.py
