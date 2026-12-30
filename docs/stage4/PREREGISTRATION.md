@@ -29,7 +29,7 @@ pip install -r avm_project/requirements-stage4.txt
 # DATAGOVKR_DECODING_KEY 는 환경 변수로만 설정
 python avm_project/scripts/collect_stage1_rtms.py --data-root <...>/loan4u_avm_data --sgg 11680 --start 202201 --end 202704
 python avm_project/scripts/prepare_stage4_data.py --data-root <...>/loan4u_avm_data   # 종료 0일 때만 평가 명령 출력
-# 출력된 명령을 1회 실행 (group_overlap=1.00 재지정은 --audit-threshold group_overlap=1.00 추가)
+# 출력된 명령을 그대로 1회 실행 (group_overlap=1.00 재지정 포함)
 ```
 
 ## 미확인
