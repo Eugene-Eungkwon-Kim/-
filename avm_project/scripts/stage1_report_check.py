@@ -26,6 +26,7 @@ EXIT_OK, EXIT_NOT_PASS, EXIT_INPUT = 0, 3, 75
 SUSPICIOUS_R2 = 0.98
 TIMESTAMP_WARN_RATE = 0.025
 MAX_COMMIT_BYTES = 1_000_000
+UNSEEN_WARN_RATIO = 1.5
 REQUIRED_KEYS = ("data", "validation", "leakage", "models", "gate")
 
 
@@ -54,6 +55,7 @@ class RunSummary:
     snapshot: str | None = None
     boundaries: dict = field(default_factory=dict)
     configuration: dict = field(default_factory=dict)
+    subgroups: dict = field(default_factory=dict)
 
     @property
     def split(self) -> str:
@@ -107,6 +109,21 @@ def _validate_phase(report: dict[str, Any], blocked: bool) -> None:
              and isinstance(report["validation"].get("validation"), dict), "분할별 검증 내역 누락")
     if final:
         _require(("test" in report["validation"]) == report["holdout_accessed"], "최종 구간 확인 기록 불일치")
+
+
+def _checked_subgroups(block: Any) -> dict:
+    """학습에 있던 단지/없던 단지 집계. 집계 수치만 허용하고 개별 거래 정보는 없어야 한다."""
+    if block is None:
+        return {}
+    _require(isinstance(block, dict), "단지 구분 형식 오류")
+    for name, groups in block.items():
+        _require(isinstance(groups, dict) and set(groups) == {"seen", "unseen"}, f"{name} 모델의 단지 구분 형식 오류")
+        for label, cell in groups.items():
+            _require(isinstance(cell, dict) and type(cell.get("rows")) is int and cell["rows"] >= 0
+                     and set(cell) <= {"rows", "mape", "mae"}, f"{name} 모델의 단지 구분 {label} 항목 오류")
+            _require(all(type(v) in (int, float) and math.isfinite(v) for v in cell.values()),
+                     f"{name} 모델의 단지 구분 {label} 값 오류")
+    return block
 
 
 def _validate_models(models: dict[str, Any], phase: str | None) -> None:
@@ -206,6 +223,7 @@ def warnings_for(report: dict[str, Any], path: Path) -> list[str]:
         found.append(f"{split} R² {SUSPICIOUS_R2} 이상 {suspicious} 누수 의심으로 피처 재점검")
     if report.get("operational_validation") is not False:
         found.append("operational_validation 이 false 가 아님")
+    found += unseen_warnings(_checked_subgroups(report.get("subgroups")))
     if report.get("phase") == "final" and report.get("ledger_recorded") is not True:
         found.append("최종 시도가 저널 밖 장부(--ledger)에 기록되지 않음 — 저널 파일 삭제로 최종을 다시 실행할 수 있었던 연구")
     if report["leakage"].get("overridden"):
@@ -213,6 +231,17 @@ def warnings_for(report: dict[str, Any], path: Path) -> list[str]:
     rate = _timestamp_rate(report.get("timestamp_filter"))
     if rate is not None and rate >= TIMESTAMP_WARN_RATE:
         found.append(f"시점 불량·기준일 이후 행 {rate:.1%} 를 시점만 보고 제외함(평가기 상한 5%) — 원천 데이터의 시점 품질 확인")
+    return found
+
+
+def unseen_warnings(subgroups: dict) -> list[str]:
+    """학습에 없던 단지의 MAPE 가 있던 단지의 1.5배 이상이면 단지 암기 의존을 의심한다(참고 기준)."""
+    found = []
+    for name, groups in subgroups.items():
+        unseen, seen = (groups[label].get("mape") for label in ("unseen", "seen"))
+        if unseen is not None and seen and unseen >= UNSEEN_WARN_RATIO * seen:
+            found.append(f"{name}: 신규 단지 MAPE {unseen:.1%} 가 기존 단지 {seen:.1%} 의 "
+                         f"{UNSEEN_WARN_RATIO}배 이상 — 단지 암기 의존 의심")
     return found
 
 
@@ -260,7 +289,8 @@ def summarize(path: Path) -> RunSummary:
         attempt=report.get("attempt"), approved_attempt=approved if type(approved) is int else None,
         approved_sha=report.get("approved_development_report_sha256"),
         file_digests=_digests(path.read_bytes()), snapshot=report.get("snapshot_sha256"),
-        boundaries=report.get("boundaries") or {}, configuration=report.get("configuration") or {})
+        boundaries=report.get("boundaries") or {}, configuration=report.get("configuration") or {},
+        subgroups=_checked_subgroups(report.get("subgroups")))
 
 
 def _approval_mismatches(final: RunSummary, dev: RunSummary) -> list[str]:
@@ -329,6 +359,19 @@ def render_models(run: RunSummary) -> list[str]:
     return lines
 
 
+def render_subgroups(run: RunSummary) -> list[str]:
+    if not run.subgroups:
+        return []
+    lines = ["", "| 모델 | 기존 단지 행 | 기존 단지 MAPE | 신규 단지 행 | 신규 단지 MAPE |", "|---|---|---|---|---|"]
+    for name, groups in run.subgroups.items():
+        cells = []
+        for label in ("seen", "unseen"):
+            mape = groups[label].get("mape")
+            cells += [f"{groups[label]['rows']:,}", "-" if mape is None else f"{mape:.2%}"]
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return lines
+
+
 def timestamp_line(run: RunSummary) -> str | None:
     rate = _timestamp_rate(run.timestamp_filter)
     if rate is None:
@@ -356,7 +399,7 @@ def render_representative(run: RunSummary) -> list[str]:
     for flag in run.flags:
         lines.append(f"- 감사 플래그 {flag.get('check')}: " + ", ".join(
             f"{key}={value}" for key, value in flag.items() if key != "check"))
-    return lines + [""] + render_models(run)
+    return lines + [""] + render_models(run) + render_subgroups(run)
 
 
 def render(runs: Sequence[RunSummary], representative: RunSummary) -> str:
