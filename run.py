@@ -7,37 +7,43 @@ import argparse
 from pathlib import Path
 
 
+def _run(script: str, *args: str) -> int:
+    """같은 파이썬으로 이 폴더의 스크립트를 실행하고 종료 코드를 돌려준다."""
+    path = Path(__file__).resolve().with_name(script)
+    return subprocess.run([sys.executable, str(path), *args]).returncode
+
+
 def run_organize(args):
     """organize.py 실행"""
-    cmd = ["python", "organize.py", args.source, args.dest]
+    cmd = [args.source, args.dest]
     if args.dry_run:
         cmd.append("--dry-run")
-    subprocess.run(cmd)
+    return _run("organize.py", *cmd)
 
 
 def run_migrate(args):
     """migrate.py 실행"""
-    cmd = ["python", "migrate.py", args.dest]
+    cmd = [args.dest]
     if args.source:
         cmd.extend(["--source", args.source])
     if args.android:
         cmd.append("--android")
     if args.dry_run:
         cmd.append("--dry-run")
-    subprocess.run(cmd)
+    return _run("migrate.py", *cmd)
 
 
 def run_iphone(args):
     """iphone_migrate.py 실행"""
-    cmd = ["python", "iphone_migrate.py", args.source, args.dest]
+    cmd = [args.source, args.dest]
     if args.dry_run:
         cmd.append("--dry-run")
-    subprocess.run(cmd)
+    return _run("iphone_migrate.py", *cmd)
 
 
 def run_realestate(args):
     """fetch_realestate.py 실행"""
-    cmd = ["python", "fetch_realestate.py"]
+    cmd = []
     cmd.extend(["--lawd", args.lawd, "--start", args.start, "--end", args.end])
     if args.key:
         cmd.extend(["--key", args.key])
@@ -45,7 +51,7 @@ def run_realestate(args):
         cmd.extend(["--out", args.out])
     if args.delay:
         cmd.extend(["--delay", str(args.delay)])
-    subprocess.run(cmd)
+    return _run("fetch_realestate.py", *cmd)
 
 
 def main():
@@ -112,7 +118,7 @@ def main():
         parser.print_help()
         sys.exit(1)
 
-    args.func(args)
+    sys.exit(args.func(args))
 
 
 if __name__ == "__main__":

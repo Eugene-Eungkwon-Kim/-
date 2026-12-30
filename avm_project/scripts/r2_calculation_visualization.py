@@ -60,8 +60,6 @@ available_features = [f for f in available_features if f != TARGET]
 
 if 'floor' in df.columns and 'total_floor' not in df.columns:
     df['total_floor'] = df['floor'] + np.random.randint(0, 10, len(df))
-if 'area_sqm' in df.columns and 'market_price' in df.columns:
-    df['price_per_sqm'] = df['market_price'] / (df['area_sqm'] + 1)
 if 'year_built' in df.columns:
     df['age_years'] = 2024 - df['year_built']
 

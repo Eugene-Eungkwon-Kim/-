@@ -36,6 +36,8 @@ PAUSE_SECONDS = 0.2
 SETTLED_DAY = 5
 # 이보다 많이 받았는데 특성이 전부 비면 우연이 아니라 응답 구조 변경으로 본다.
 MIN_RECORDS_FOR_SCHEMA_CHECK = 5
+# 한두 건의 불량 행은 흔하지만, 이보다 많이 해석에 실패하면 그 단위는 불완전하다고 본다.
+MAX_UNREADABLE_SHARE, MIN_UNREADABLE_TO_FAIL = 0.01, 3
 Fetch = Callable[[str, int, int], list]
 log = logging.getLogger(__name__)
 
@@ -45,6 +47,15 @@ def months(start: str, end: str) -> list[tuple[int, int]]:
     if len(start) != 6 or len(end) != 6 or not (1 <= int(start[4:]) <= 12 and 1 <= int(end[4:]) <= 12) or last < first:
         raise ValueError("--start/--end 는 YYYYMM 이고 start <= end 여야 합니다")
     return [(value // 12, value % 12 + 1) for value in range(first, last + 1)]
+
+
+def has_real_date(record: Any) -> bool:
+    """contract_date 는 잘못된 날짜를 그 달 1일로 바꾸므로, 원래 값으로 확인한다."""
+    try:
+        date(record.contract_year, record.contract_month, record.contract_day)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def to_row(record: Any) -> Optional[dict]:
@@ -65,17 +76,24 @@ def is_settled(path: Path, year: int, month: int) -> bool:
     return path.exists() and date.fromtimestamp(path.stat().st_mtime) >= settled_on
 
 
-def store_unit(path: Path, records: list, unit: str) -> bool:
-    """단위 하나를 저장한다. 빈 결과는 남기지 않아 다음 실행에서 다시 받는다."""
-    rows = [row for row in map(to_row, records) if row]
+def store_unit(path: Path, records: list, unit: str, unreadable: int = 0) -> bool:
+    """단위 하나를 저장한다. 빈 결과나 해석 실패가 많은 결과는 남기지 않아 다음 실행에서 다시 받는다."""
+    dated = [record for record in records if has_real_date(record)]
+    unreadable += len(records) - len(dated)
+    total = len(dated) + unreadable
+    if unreadable >= MIN_UNREADABLE_TO_FAIL and unreadable > total * MAX_UNREADABLE_SHARE:
+        path.unlink(missing_ok=True)
+        log.error("응답 구조 오류 %s: %d/%d건을 해석하지 못함", unit, unreadable, total)
+        return False
+    rows = [row for row in map(to_row, dated) if row]
     if rows:
         write_csv(path, rows)
     else:
         path.unlink(missing_ok=True)
-    log.info("%s: %d건 (특성 결측 %d건 제외)", unit, len(rows), len(records) - len(rows))
-    if rows or len(records) < MIN_RECORDS_FOR_SCHEMA_CHECK:
+    log.info("%s: %d건 (특성 결측 %d건, 해석 불가 %d건 제외)", unit, len(rows), len(dated) - len(rows), unreadable)
+    if rows or len(dated) < MIN_RECORDS_FOR_SCHEMA_CHECK:
         return True
-    log.error("응답 구조 오류 %s: %d건 모두 평가 특성이 없음", unit, len(records))
+    log.error("응답 구조 오류 %s: %d건 모두 평가 특성이 없음", unit, len(dated))
     return False
 
 
@@ -94,7 +112,8 @@ def write_csv(path: Path, rows: Iterable[dict], fields: Sequence[str] = FIELDS) 
 
 
 def collect_units(fetch: Fetch, sgg_codes: Sequence[str], periods: Sequence[tuple[int, int]],
-                  raw: Path, pause: float = PAUSE_SECONDS) -> dict[str, list[str]]:
+                  raw: Path, pause: float = PAUSE_SECONDS,
+                  unreadable: Callable[[], int] = lambda: 0) -> dict[str, list[str]]:
     """받지 못한 단위만 가져온다. 인증 오류는 다음 호출도 실패하므로 그대로 올린다."""
     failed: dict[str, list[str]] = {"transient": [], "schema": []}
     for sgg in sgg_codes:
@@ -102,6 +121,7 @@ def collect_units(fetch: Fetch, sgg_codes: Sequence[str], periods: Sequence[tupl
             unit = f"{sgg}_{year}{month:02d}"
             if is_settled(raw / f"{unit}.csv", year, month):
                 continue
+            before = unreadable()
             try:
                 records = fetch(sgg, year, month)
             except AuthFetchError:
@@ -114,7 +134,7 @@ def collect_units(fetch: Fetch, sgg_codes: Sequence[str], periods: Sequence[tupl
                 log.error("응답 구조 오류 %s: %s", unit, error)
                 failed["schema"].append(unit)
                 continue
-            if not store_unit(raw / f"{unit}.csv", records, unit):
+            if not store_unit(raw / f"{unit}.csv", records, unit, unreadable() - before):
                 failed["schema"].append(unit)
             time.sleep(pause)
     return failed
@@ -199,9 +219,10 @@ def main(argv: Optional[Sequence[str]] = None, fetch: Optional[Fetch] = None) ->
     if (periods[-1]) >= (date.today().year, date.today().month):
         print("주의: 신고가 덜 끝난 달이 섞입니다. 그 달은 다음 실행에서 다시 받습니다")
     folder = root / "rtms_stage1"
+    api = None if fetch else KoreaLandAPI(api_key=key)
     try:
-        failed = collect_units(fetch or KoreaLandAPI(api_key=key).fetch_apt_transactions, args.sgg, periods,
-                               folder / "raw")
+        failed = collect_units(fetch or api.fetch_apt_transactions, args.sgg, periods, folder / "raw",
+                               unreadable=lambda: api.unreadable_items if api else 0)
     except AuthFetchError as error:
         print(f"인증 오류로 중단: {error}")
         return EXIT_AUTH
@@ -210,8 +231,19 @@ def main(argv: Optional[Sequence[str]] = None, fetch: Optional[Fetch] = None) ->
     for kind, units in failed.items():
         if units:
             print(f"{kind} 오류로 건너뜀 {len(units)}단위: {', '.join(units[:6])} (다시 실행하면 이어받음)")
-    if count:
-        print("다음 명령:\n" + next_command(root, args.sgg))
+    return _finish(root, args.sgg, count, failed)
+
+
+def _finish(root: Path, sgg_codes: Sequence[str], count: int, failed: dict[str, list[str]]) -> int:
+    # 평가를 시작한 뒤 데이터가 바뀌면 같은 연구를 이어갈 수 없으므로, 빠진 단위가 있으면 평가를 권하지 않는다.
+    missing = any(failed.values())
+    if missing:
+        print("빠진 단위가 있습니다. 평가하지 말고 같은 수집 명령을 다시 실행하세요")
+    elif count:
+        print("다음 명령:\n" + next_command(root, sgg_codes))
+    elif not failed["schema"]:
+        print("거래가 0건입니다. 시군구·기간 또는 API 응답 구조를 확인하세요")
+        return EXIT_SCHEMA
     return EXIT_SCHEMA if failed["schema"] else EXIT_OK
 
 

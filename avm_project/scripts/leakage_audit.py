@@ -49,7 +49,14 @@ def audit_correlations(df: pd.DataFrame, target: str, threshold: float = CORR_TH
     return flags
 
 
-def audit_feature_dependence(X: pd.DataFrame, y: pd.Series, threshold: float = DROP_R2_THRESHOLD) -> list:
+def cv_r2(X: pd.DataFrame, y: pd.Series) -> float:
+    cv = KFold(n_splits=5, shuffle=True, random_state=42)
+    model = GradientBoostingRegressor(random_state=42)
+    return cross_val_score(model, X, y, cv=cv, scoring="r2", error_score="raise").mean()
+
+
+def audit_feature_dependence(X: pd.DataFrame, y: pd.Series, threshold: float = DROP_R2_THRESHOLD,
+                             base_r2: float | None = None) -> list:
     """검사 2: 단일 특성 제거 시 R² 급락(=특정 특성에 의존) 탐지."""
     print("\n[검사 2] 단일 특성 제거 민감도 (누수 의존 탐지)")
     print("-" * 60)
@@ -57,11 +64,11 @@ def audit_feature_dependence(X: pd.DataFrame, y: pd.Series, threshold: float = D
     cv = KFold(n_splits=5, shuffle=True, random_state=42)
     model = GradientBoostingRegressor(random_state=42)
 
-    base = cross_val_score(model, X, y, cv=cv, scoring="r2").mean()
+    base = cv_r2(X, y) if base_r2 is None else base_r2
     print(f"   기준 R² (전체 특성): {base:.4f}")
 
     for col in X.columns:
-        reduced = cross_val_score(model, X.drop(columns=[col]), y, cv=cv, scoring="r2").mean()
+        reduced = cross_val_score(model, X.drop(columns=[col]), y, cv=cv, scoring="r2", error_score="raise").mean()
         drop = base - reduced
         if drop > threshold:
             print(f"   🚨 {col} 제거 시 R² {base:.4f} → {reduced:.4f} (Δ-{drop:.4f}) 단일 특성 과의존")
@@ -72,15 +79,14 @@ def audit_feature_dependence(X: pd.DataFrame, y: pd.Series, threshold: float = D
 
 
 def audit_split_gap(df: pd.DataFrame, X: pd.DataFrame, y: pd.Series, time_col: str | None,
-                    threshold: float = SPLIT_GAP_THRESHOLD) -> list:
+                    threshold: float = SPLIT_GAP_THRESHOLD, random_r2: float | None = None) -> list:
     """검사 3: 랜덤 분할 vs 시간 분할 R² 격차 탐지."""
     print("\n[검사 3] 랜덤 분할 vs 시간 분할 격차")
     print("-" * 60)
     flags = []
     model = GradientBoostingRegressor(random_state=42)
 
-    cv = KFold(n_splits=5, shuffle=True, random_state=42)
-    random_r2 = cross_val_score(model, X, y, cv=cv, scoring="r2").mean()
+    random_r2 = cv_r2(X, y) if random_r2 is None else random_r2
     print(f"   랜덤 K-fold R²: {random_r2:.4f}")
 
     if time_col and time_col in df.columns:

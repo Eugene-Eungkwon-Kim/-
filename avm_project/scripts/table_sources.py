@@ -68,7 +68,10 @@ def _db_errors() -> tuple[type[Exception], ...]:
 
 
 def _fetch(path: Path, fmt: str, sql: str) -> tuple[list[str], list[tuple]]:
-    connection = _connect(path, fmt)
+    try:
+        connection = _connect(path, fmt)
+    except _db_errors() as exc:
+        raise DataValidationError(f"DB 를 열 수 없습니다(다른 프로그램이 쓰는 중일 수 있음): {exc}") from exc
     try:
         cursor = connection.execute(sql)
         names = [item[0] for item in cursor.description or []]
@@ -115,3 +118,8 @@ def read_columns(path: Path, fmt: str, table: str, columns: Sequence[str] | None
     sql = f"SELECT {select} FROM {quote_ident(table)}" + (f" LIMIT {int(limit)}" if limit is not None else "")
     names, rows = _fetch(path, fmt, sql)
     return pd.DataFrame(rows, columns=names, dtype="string")
+
+
+def query_rows(path: Path, fmt: str, sql: str) -> list[tuple]:
+    """읽기 전용 질의의 행만 돌려준다. 식별자는 호출자가 quote_ident 로 감싼다."""
+    return _fetch(path, fmt, sql)[1]

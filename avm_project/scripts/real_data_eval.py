@@ -37,7 +37,7 @@ from sklearn.tree import DecisionTreeRegressor
 from data_locator import resolve_data_root
 from exceptions import DataValidationError
 from leakage_audit import (CORR_THRESHOLD, DROP_R2_THRESHOLD, GROUP_OVERLAP_THRESHOLD, SPLIT_GAP_THRESHOLD,
-                           audit_correlations, audit_feature_dependence, audit_group_overlap, audit_split_gap)
+                           audit_correlations, audit_feature_dependence, audit_group_overlap, audit_split_gap, cv_r2)
 from prediction_metrics import relative_errors_pct
 from real_data_contract import (TableSpec, development_rules, enforce, load_manifest, numeric_series, read_mapped_frame,
                                 validate_transactions)
@@ -165,8 +165,9 @@ def _leakage(parts: Sequence[pd.DataFrame], features: Sequence[str], target: str
     X = _development_matrix(train, val, features)
     with contextlib.redirect_stdout(io.StringIO()):
         flags = audit_correlations(X.assign(**{target: development[target]}), target, limits["correlation"])
-        flags += audit_feature_dependence(X, development[target], limits["dependence"])
-        flags += audit_split_gap(development, X, development[target], time_col, limits["split_gap"])
+        base = cv_r2(X, development[target])
+        flags += audit_feature_dependence(X, development[target], limits["dependence"], base_r2=base)
+        flags += audit_split_gap(development, X, development[target], time_col, limits["split_gap"], random_r2=base)
         flags += [{**flag, "split": "train_val"}
                   for flag in audit_group_overlap(train, val, list(keys), limits["group_overlap"])]
     return flags
@@ -459,7 +460,7 @@ def _evaluate_claimed(study: Study, label: str, prep: Prepared, req: Request,
     """The claim is already consumed; leave a diagnostic marker if evaluation aborts."""
     try:
         return _evaluate(prep, req, None, approved=approved)
-    except Exception as exc:
+    except BaseException as exc:  # 사용자 중단(Ctrl+C)도 시도를 소진하므로 흔적을 남긴다.
         message = str(exc)[:300] if isinstance(exc, DataValidationError) else ""
         with contextlib.suppress(DataValidationError):
             study.record_abort(label, type(exc).__name__, message)

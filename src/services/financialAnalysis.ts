@@ -15,14 +15,14 @@ export interface FinancialAnalysisInput {
 
 export async function analyzeFinancials(input: FinancialAnalysisInput) {
   const monthlyIncome = input.monthlyIncome || 4000000;
-  const monthlyExpenses = input.monthlyExpenses || 1500000;
-  const totalDebt = input.totalDebt || 100000000;
-  const totalAssets = input.totalAssets || 500000000;
+  const monthlyExpenses = input.monthlyExpenses ?? 1500000;
+  const totalDebt = input.totalDebt ?? 100000000;
+  const totalAssets = input.totalAssets ?? 500000000;
 
   const monthlyLoanPayments = totalDebt / 240;
   const monthlySurplus = monthlyIncome - monthlyExpenses - monthlyLoanPayments;
   const debtToIncomeRatio = totalDebt / (monthlyIncome * 12);
-  const assetToDebtRatio = totalAssets / totalDebt;
+  const assetToDebtRatio = totalDebt > 0 ? totalAssets / totalDebt : 0;
   const netWorth = totalAssets - totalDebt;
 
   const healthScore = Math.round(Math.max(0, 100 - debtToIncomeRatio * 50));

@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from phonesort import adb
+from phonesort.console import tolerate_encoding
 from phonesort.cli import (common_options, organizer_kwargs, print_preamble,
                            print_summary, save_report)
 from phonesort.organizer import Organizer, PathValidationError
@@ -37,10 +38,10 @@ def build_parser() -> argparse.ArgumentParser:
     return common_options(parser)
 
 
-def resolve_source(args: argparse.Namespace, dest: Path) -> tuple[Path, str] | None:
+def resolve_source(args: argparse.Namespace, dest: Path) -> tuple[Path, str, int] | None:
     """정리 대상 폴더와 소스 설명을 정한다. 실패하면 None."""
     if not args.android:
-        return Path(args.source).expanduser().resolve(), str(Path(args.source).expanduser())
+        return Path(args.source).expanduser().resolve(), str(Path(args.source).expanduser()), 0
 
     print("=== Android 기기 데이터 추출 ===")
     device, problem = adb.find_device()
@@ -49,30 +50,33 @@ def resolve_source(args: argparse.Namespace, dest: Path) -> tuple[Path, str] | N
         return None
     print(f"기기 감지: {device}")
 
-    raw_root, pulled = adb.pull_all(dest, args.dry_run)
+    raw_root, pulled, failed = adb.pull_all(dest, args.dry_run)
     if pulled == 0:
         print("가져올 수 있는 폴더가 없습니다.")
         return None
     if args.dry_run:
         print("(미리보기 모드라 실제로 받지 않았습니다)")
-        return None
-    return raw_root, f"Android({device})"
+    return raw_root, f"Android({device})", len(failed)
 
 
 def main(argv: list[str] | None = None) -> int:
+    tolerate_encoding()
     args = build_parser().parse_args(argv)
     dest = Path(args.dest).expanduser().resolve()
 
     resolved = resolve_source(args, dest)
     if resolved is None:
         return 1
-    source, source_label = resolved
+    source, source_label, failed_pulls = resolved
+    if args.android and args.dry_run:
+        return 0
 
     print_preamble(source, dest, args)
 
     organizer = Organizer(source, dest, **organizer_kwargs(args))
     try:
         stats = organizer.run()
+        stats.errors += failed_pulls
     except PathValidationError as exc:
         print(f"오류: {exc}")
         return 1

@@ -111,6 +111,7 @@ class KoreaLandAPI:
         self.timeout = timeout
         self.retry = retry
         self.session = requests.Session()
+        self.unreadable_items = 0
 
     @staticmethod
     def _safe_error(error: Exception) -> str:
@@ -181,6 +182,10 @@ class KoreaLandAPI:
             except Exception as e:
                 logger.debug(f"item 파싱 오류: {e}")
                 continue
+
+        if len(records) < len(items):
+            self.unreadable_items += len(items) - len(records)
+            logger.warning("해석하지 못한 거래 %d/%d건 (%s)", len(items) - len(records), len(items), sgg_code)
 
         if items and not records:
             # 태그 이름이 바뀌면 전건이 조용히 빠진다. 빈 달로 저장하지 않도록 올린다.

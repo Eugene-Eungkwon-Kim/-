@@ -5,6 +5,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from phonesort.console import tolerate_encoding
 from phonesort.cli import common_options, organizer_kwargs, print_preamble, print_summary
 from phonesort.organizer import Organizer, PathValidationError
 
@@ -26,6 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    tolerate_encoding()
     args = build_parser().parse_args(argv)
     source = Path(args.source).expanduser().resolve()
     dest = Path(args.dest).expanduser().resolve()

@@ -63,6 +63,18 @@ async function publishAlertsQuietly(
   }
 }
 
+/** 위험 평가도 재무 분석과 같은 식으로 월 잉여금을 낸다 */
+async function surplusOf(
+  userId: string,
+  monthlyIncome: number,
+  expenses: number | null,
+  totalDebt: number,
+): Promise<number> {
+  const monthlyExpenses = expenses ?? undefined;
+  const analysis = await analyzeFinancials({ userId, monthlyIncome, monthlyExpenses, totalDebt });
+  return analysis.currentStatus.monthlySurplus;
+}
+
 export async function runRiskAssessment(
   pool: Pool,
   userId: string,
@@ -87,6 +99,8 @@ export async function runRiskAssessment(
       employmentStability: toEmploymentStability(profile.employment.status),
     });
 
+    const expenses = profile.financialSnapshot.monthlyExpenses;
+    const monthlySurplus = await surplusOf(userId, income, expenses, debt);
     const debtToIncomeRatio = income > 0 ? debt / (income * 12) : 0;
     const assetToDebtRatio = debt > 0 ? assets / debt : 0;
     const financialHealthScore = Math.max(0, Math.min(100, 100 - result.riskScore));
@@ -99,7 +113,7 @@ export async function runRiskAssessment(
       healthGrade: profile.creditProfile.grade ?? 'C',
       debtToIncomeRatio,
       assetToDebtRatio,
-      monthlySurplus: income,
+      monthlySurplus,
       riskScore: result.riskScore,
       riskLevel: result.overallRiskLevel,
       probabilityOfDefault: result.probabilityOfDefault,
