@@ -1,0 +1,57 @@
+{
+  "schema": "avm.real-data.manifest.v1",
+  "tables": [
+    {
+      "name": "trades",
+      "path": "trades.csv",
+      "encoding": "utf-8",
+      "columns": {
+        "price": "price",
+        "trade_date": "trade_date",
+        "complex_id": "complex_id",
+        "area": "area",
+        "floor": "floor",
+        "build_year": "build_year",
+        "ref_ppa": "ref_ppa",
+        "ref_value": "ref_value",
+        "dong_00": "dong_00",
+        "dong_01": "dong_01",
+        "dong_02": "dong_02",
+        "dong_03": "dong_03",
+        "dong_04": "dong_04",
+        "dong_05": "dong_05",
+        "dong_06": "dong_06",
+        "dong_07": "dong_07",
+        "dong_08": "dong_08",
+        "dong_09": "dong_09",
+        "dong_10": "dong_10",
+        "dong_11": "dong_11",
+        "dong_12": "dong_12",
+        "dong_13": "dong_13"
+      },
+      "dtypes": {
+        "trade_date": "datetime",
+        "price": "numeric",
+        "area": "numeric",
+        "floor": "numeric",
+        "build_year": "numeric",
+        "ref_ppa": "numeric",
+        "ref_value": "numeric",
+        "dong_00": "numeric",
+        "dong_01": "numeric",
+        "dong_02": "numeric",
+        "dong_03": "numeric",
+        "dong_04": "numeric",
+        "dong_05": "numeric",
+        "dong_06": "numeric",
+        "dong_07": "numeric",
+        "dong_08": "numeric",
+        "dong_09": "numeric",
+        "dong_10": "numeric",
+        "dong_11": "numeric",
+        "dong_12": "numeric",
+        "dong_13": "numeric"
+      }
+    }
+  ]
+}

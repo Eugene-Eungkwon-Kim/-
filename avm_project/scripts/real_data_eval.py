@@ -14,6 +14,7 @@ import contextlib
 import io
 import json
 import math
+import re
 import sys
 import sqlite3
 from importlib.metadata import version
@@ -24,10 +25,13 @@ from typing import Any, Sequence
 import numpy as np
 import pandas as pd
 from sklearn.base import clone
+from sklearn.compose import TransformedTargetRegressor
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor, VotingRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_absolute_percentage_error, r2_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeRegressor
 
 from data_locator import resolve_data_root
@@ -79,7 +83,8 @@ def model_registry() -> dict[str, Any]:
     from xgboost import XGBRegressor
 
     models = {
-        "linear": LinearRegression(),
+        # 원 단위(1e9)와 비율(1) 열이 섞이면 tol 때문에 작은 열의 계수가 버려진다.
+        "linear": make_pipeline(StandardScaler(), LinearRegression()),
         "decision_tree": DecisionTreeRegressor(max_depth=10, random_state=42),
         "random_forest": RandomForestRegressor(n_estimators=100, max_depth=15, n_jobs=1, random_state=42),
         "gradient_boosting": GradientBoostingRegressor(random_state=42),
@@ -97,10 +102,22 @@ def _date_edge(times: pd.Series, cut: int) -> int:
     return first if cut - first <= after - cut else after
 
 
-def _partition(frame: pd.DataFrame, time_col: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    train, val, _ = temporal_split(frame, time_col)
+def _split_cuts(ordered: pd.DataFrame, time_col: str, test_start: str | None) -> tuple[int, int]:
+    """test_start 가 없으면 70/15/15, 있으면 그 날 이후를 시험 구간으로 두고 앞을 70:15 로 나눈다."""
+    times = ordered[time_col]
+    if test_start is None:
+        train, val, _ = temporal_split(ordered, time_col)
+        return _date_edge(times, len(train)), _date_edge(times, len(train) + len(val))
+    second = int(times.searchsorted(pd.Timestamp(test_start, tz="UTC"), side="left"))
+    if not 0 < second < len(times):
+        raise DataValidationError("--test-start must leave rows on both sides")
+    return _date_edge(times.iloc[:second], int(second * 70 / 85)), second
+
+
+def _partition(frame: pd.DataFrame, time_col: str,
+               test_start: str | None = None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     ordered = frame.sort_values(time_col).reset_index(drop=True)
-    first, second = (_date_edge(ordered[time_col], cut) for cut in (len(train), len(train) + len(val)))
+    first, second = _split_cuts(ordered, time_col, test_start)
     parts = ordered.iloc[:first], ordered.iloc[first:second], ordered.iloc[second:]
     if min(len(part) for part in parts) < 2:
         raise DataValidationError("Every split needs at least two rows; too many equal timestamps to separate")
@@ -168,17 +185,42 @@ def _check_columns(frame: pd.DataFrame, target: str, time_col: str,
         raise DataValidationError(f"Missing columns: {sorted(missing)}")
 
 
+def _history_metrics(actual: pd.Series, pred: np.ndarray, seen: np.ndarray) -> dict[str, Any]:
+    """학습에 같은 키가 있던 행(seen)과 없던 행(unseen)을 나눈 보조 지표. 합격 판정에는 쓰지 않는다."""
+    result: dict[str, Any] = {}
+    for name, mask in (("seen", seen), ("unseen", ~seen)):
+        result[name] = {"rows": int(mask.sum())}
+        if mask.any():
+            y, p = actual[mask], pred[mask]
+            result[name].update(mape=float(mean_absolute_percentage_error(y, p)),
+                                mae=float(mean_absolute_error(y, p)))
+    return result
+
+
+def _seen_keys(train: pd.DataFrame, evaluation: pd.DataFrame, key_cols: Sequence[str]) -> np.ndarray:
+    known = set(train[list(key_cols)].itertuples(index=False, name=None))
+    return np.array([key in known for key in evaluation[list(key_cols)].itertuples(index=False, name=None)])
+
+
 def _score_models(train: pd.DataFrame, evaluation: pd.DataFrame, features: Sequence[str],
-                  target: str, models: dict[str, Any], *, split: str) -> dict[str, Any]:
+                  target: str, models: dict[str, Any], *, split: str,
+                  log_target: bool = False, key_cols: Sequence[str] = (),
+                  subgroups: dict[str, Any] | None = None) -> dict[str, Any]:
     """Exactly one evaluation partition. Fit and impute only on train."""
     X_train, X_eval = _feature_frames((train, evaluation), features)
     scores = {}
     for name, model in models.items():
-        fitted = clone(model).fit(X_train, train[target])
+        estimator = clone(model)
+        if log_target:  # 학습만 로그, 지표는 원 단위
+            estimator = TransformedTargetRegressor(estimator, func=np.log, inverse_func=np.exp)
+        fitted = estimator.fit(X_train, train[target])
         metrics = evaluate_model(fitted, X_eval, evaluation[target])
         if not all(math.isfinite(value) for value in metrics.values()):
             raise DataValidationError("Nonfinite model metric")
         scores[name] = {split: metrics, "gate_reasons": gate(metrics)}
+        if subgroups is not None:
+            seen = _seen_keys(train, evaluation, key_cols)
+            subgroups[name] = _history_metrics(evaluation[target], np.asarray(fitted.predict(X_eval)), seen)
     return scores
 
 
@@ -206,6 +248,8 @@ class Request:
     features: tuple[str, ...]
     limits: dict[str, float]
     overridden: list[str]
+    log_target: bool = False
+    test_start: str | None = None
 
 
 @dataclass(frozen=True)
@@ -244,7 +288,7 @@ def _prepare(frame: pd.DataFrame, req: Request, approved: dict | None = None) ->
     _check_columns(frame, req.target, req.time_col, req.key_cols, req.features)
     as_of = _as_of(approved)
     kept, stamps = _timestamp_filter(frame, req.time_col, as_of)
-    raw_train, raw_val, raw_test = _partition(kept, req.time_col)
+    raw_train, raw_val, raw_test = _partition(kept, req.time_col, req.test_start)
     boundaries = {"train_end": str(raw_train[req.time_col].max()),
                   "validation_end": str(raw_val[req.time_col].max())}
     if approved is not None and boundaries != approved.get("boundaries"):
@@ -316,22 +360,27 @@ def _evaluate(prep: Prepared, req: Request, models: dict[str, Any] | None, *,
         if report["leakage"]["flags"]:
             return report
     registry = model_registry() if models is None else models
-    scores = _score_models(prep.train, evaluation, req.features, req.target, registry, split=split)
+    scores = _score_models(prep.train, evaluation, req.features, req.target, registry, split=split, log_target=req.log_target,
+                           key_cols=req.key_cols, subgroups=report.setdefault("subgroups", {}))
     _finish(report, scores, split, req, approved)
     return report
 
 
 def _request(target: str, time_col: str, key_cols: Sequence[str], features: Sequence[str],
-             audit_thresholds: dict[str, float] | None) -> Request:
+             audit_thresholds: dict[str, float] | None, log_target: bool = False,
+             test_start: str | None = None) -> Request:
     limits, overridden = resolve_audit_thresholds(audit_thresholds)
-    return Request(target, time_col, tuple(key_cols), tuple(features), limits, overridden)
+    if test_start is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", test_start):
+        raise DataValidationError("--test-start expects YYYY-MM-DD")
+    return Request(target, time_col, tuple(key_cols), tuple(features), limits, overridden, log_target, test_start)
 
 
 def evaluate_frame(frame: pd.DataFrame, target: str, time_col: str, key_cols: Sequence[str],
                    features: Sequence[str], models: dict[str, Any] | None = None,
-                   audit_thresholds: dict[str, float] | None = None) -> dict[str, Any]:
+                   audit_thresholds: dict[str, float] | None = None, log_target: bool = False,
+                   test_start: str | None = None) -> dict[str, Any]:
     """Untracked development-only API; not eligible for final approval."""
-    req = _request(target, time_col, key_cols, features, audit_thresholds)
+    req = _request(target, time_col, key_cols, features, audit_thresholds, log_target, test_start)
     return _evaluate(_prepare(frame, req), req, models)
 
 
@@ -372,12 +421,16 @@ def _read_frozen(spec: TableSpec) -> tuple[pd.DataFrame, str]:
     return frame, digest
 
 
+def _options(req: Request) -> dict[str, Any]:
+    return {"log_target": req.log_target, "test_start": req.test_start}
+
+
 def _study_identity(spec: TableSpec, table: str, req: Request, digest: str) -> dict[str, Any]:
     return {"source_sha256": digest, "source_format": spec.source_format, "source_table": spec.table,
             "table": table, "columns": spec.columns, "dtypes": spec.dtypes, "encoding": spec.encoding,
             "target": req.target, "time_col": req.time_col, "key_cols": list(req.key_cols),
             "implementation": _implementation_identity(spec.source_format),
-            "split_policy": "chronological_raw_70_15_15_date_edges_v2"}
+            "split_policy": "chronological_raw_70_15_15_date_edges_v2", **_options(req)}
 
 
 def _checked_ledger(ledger: Path | None, root: Path, study_dir: Path) -> Path | None:
@@ -416,7 +469,7 @@ def _evaluate_claimed(study: Study, label: str, prep: Prepared, req: Request,
 
 def _run_study(study_dir: Path, identity: dict, req: Request, frame: pd.DataFrame, digest: str, *,
                final: bool, approved_attempt: int | None, ledger: Path | None, dataset: str) -> dict[str, Any]:
-    config = {"features": list(req.features), "audit_thresholds": req.limits}
+    config = {"features": list(req.features), "audit_thresholds": req.limits, **_options(req)}
     with study_lock(study_dir):
         if ledger:
             reconcile(ledger, dataset, study_dir)
@@ -441,7 +494,8 @@ def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[st
         manifest: Path, table: str, features: Sequence[str],
         audit_thresholds: dict[str, float] | None = None,
         phase: str = "development", study_dir: Path | None = None,
-        approved_attempt: int | None = None, ledger: Path | None = None) -> dict[str, Any]:
+        approved_attempt: int | None = None, ledger: Path | None = None,
+        log_target: bool = False, test_start: str | None = None) -> dict[str, Any]:
     if phase not in ("development", "final"):
         raise DataValidationError("Unknown evaluation phase")
     if ledger is not None and study_dir is None:
@@ -453,12 +507,12 @@ def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[st
     root, spec = _select_spec(data_root, manifest, table)
     if study_dir is None:
         return evaluate_frame(read_mapped_frame(spec), target, time_col, key_cols, features,
-                              audit_thresholds=audit_thresholds)
+                              audit_thresholds=audit_thresholds, log_target=log_target, test_start=test_start)
     study_dir = Path(study_dir).resolve()
     if study_dir.is_relative_to(root):
         raise DataValidationError("Study evidence must be outside the source data root")
     ledger = _checked_ledger(ledger, root, study_dir)
-    req = _request(target, time_col, key_cols, features, audit_thresholds)
+    req = _request(target, time_col, key_cols, features, audit_thresholds, log_target, test_start)
     frame, digest = _read_frozen(spec)
     dataset = dataset_id(digest, spec.table, table)
     return _run_study(study_dir, _study_identity(spec, table, req, digest), req, frame, digest,
@@ -496,6 +550,8 @@ def main() -> int:
     parser.add_argument("--ledger", type=Path,
                         help="Optional claim ledger kept outside the journal and data root; use it from the first run")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--log-target", action="store_true", help="로그 가격으로 학습(지표는 원 단위)")
+    parser.add_argument("--test-start", help="YYYY-MM-DD 이후를 시험 구간으로 지정(최종에도 같은 값)")
     args = parser.parse_args()
     try:
         out = args.out.resolve()
@@ -506,7 +562,8 @@ def main() -> int:
         report = run(args.data_root, args.target, args.time_col, args.key_cols,
                      manifest=args.manifest, table=args.table, features=args.features,
                      audit_thresholds=parse_threshold_args(args.audit_threshold), phase=args.phase,
-                     study_dir=args.study_dir, approved_attempt=args.approved_attempt, ledger=args.ledger)
+                     study_dir=args.study_dir, approved_attempt=args.approved_attempt, ledger=args.ledger,
+                     log_target=args.log_target, test_start=args.test_start)
     except DataValidationError as exc:
         print(str(exc))
         return 75
