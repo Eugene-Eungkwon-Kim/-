@@ -1,4 +1,4 @@
-"""2차 연구 고정본: 원본을 바꾸지 않고, 해제 거래를 빼고, 평가기가 그대로 읽는다."""
+"""2단계 고정본: 원본을 바꾸지 않고, 해제 거래를 빼고, 평가기가 그대로 읽는다."""
 import hashlib
 import json
 import sqlite3
@@ -12,7 +12,7 @@ from sklearn.linear_model import LinearRegression
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-import build_stage1_snapshot as builder
+import build_stage2_snapshot as builder
 import real_data_eval as ev
 
 SOURCE_COLUMNS = ("price", "tx_date", "pnu", "area_m2", "floor", "build_year", "cancel_date")

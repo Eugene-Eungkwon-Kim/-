@@ -1,4 +1,4 @@
-"""2차 연구용 고정본을 만든다: 원본 거래 테이블(읽기 전용)에서 해제 거래를 빼고 법정동 코드를 붙인다.
+"""2단계 연구용 고정본을 만든다: 원본 거래 테이블(읽기 전용)에서 해제 거래를 빼고 법정동 코드를 붙인다.
 
 산출물은 <data-root>/<출력 폴더>/ 의 trades.db, manifest.json, summary.json 이며 기존 폴더는 덮어쓰지 않는다.
 `--dry-run` 은 아무것도 쓰지 않고 건수만 센다. 요약에는 건수만 담고 거래 값은 담지 않는다.
@@ -6,7 +6,7 @@
 해제 판정: 해제 관련 컬럼에 값이 있으면 해제다. 빈 값, '-', N, 0, NULL 은 값이 없는 것으로 본다.
 
 사용 예:
-    python build_stage1_snapshot.py --data-root E:\\loan4u_avm_data --db <원본> --table tx_apt_bulk --dry-run
+    python build_stage2_snapshot.py --data-root E:\\loan4u_avm_data --db <원본> --table tx_apt_bulk --dry-run
 
 종료 코드: 0 완료, 75 입력 오류 또는 안전 기준 초과.
 """
@@ -178,7 +178,7 @@ def parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     parser.add_argument("--cancel-col", nargs="+", help="해제 컬럼(기본: 이름으로 찾음)")
     parser.add_argument("--no-cancel-column", action="store_true")
     parser.add_argument("--sido", nargs="+", default=[], help="시도 코드 2자리로 제한(예: 11 41)")
-    parser.add_argument("--folder", default=f"snapshots_study2_{date.today():%Y%m%d}")
+    parser.add_argument("--folder", default=f"snapshots_stage2_{date.today():%Y%m%d}")
     parser.add_argument("--dry-run", action="store_true")
     return parser.parse_args(argv)
 
