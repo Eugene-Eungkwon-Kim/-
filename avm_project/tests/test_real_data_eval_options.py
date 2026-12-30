@@ -48,3 +48,14 @@ def test_test_start_fixes_holdout_boundary() -> None:
 def test_bad_test_start_is_rejected(value: str) -> None:
     with pytest.raises(DataValidationError):
         _score(test_start=value)
+
+
+def test_subgroups_split_rows_by_training_history() -> None:
+    frame = _frame().assign(complex_id=lambda f: ["a" if i < 170 else f"new{i}" for i in range(len(f))])
+    registry = {"linear": ev.model_registry()["linear"]}
+    report = ev.evaluate_frame(frame, "price", "trade_date", ["complex_id"], ["big", "ratio"], registry,
+                               audit_thresholds={"correlation": 1.0, "dependence": 10.0, "split_gap": 10.0,
+                                                 "group_overlap": 1.0})
+    groups = report["subgroups"]["linear"]
+    assert groups["seen"]["rows"] == 30 and groups["unseen"]["rows"] == 0
+    assert "mape" in groups["seen"] and "mape" not in groups["unseen"]

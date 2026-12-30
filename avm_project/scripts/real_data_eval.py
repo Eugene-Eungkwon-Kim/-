@@ -184,9 +184,27 @@ def _check_columns(frame: pd.DataFrame, target: str, time_col: str,
         raise DataValidationError(f"Missing columns: {sorted(missing)}")
 
 
+def _history_metrics(actual: pd.Series, pred: np.ndarray, seen: np.ndarray) -> dict[str, Any]:
+    """학습에 같은 키가 있던 행(seen)과 없던 행(unseen)을 나눈 보조 지표. 합격 판정에는 쓰지 않는다."""
+    result: dict[str, Any] = {}
+    for name, mask in (("seen", seen), ("unseen", ~seen)):
+        result[name] = {"rows": int(mask.sum())}
+        if mask.any():
+            y, p = actual[mask], pred[mask]
+            result[name].update(mape=float(mean_absolute_percentage_error(y, p)),
+                                mae=float(mean_absolute_error(y, p)))
+    return result
+
+
+def _seen_keys(train: pd.DataFrame, evaluation: pd.DataFrame, key_cols: Sequence[str]) -> np.ndarray:
+    known = set(train[list(key_cols)].itertuples(index=False, name=None))
+    return np.array([key in known for key in evaluation[list(key_cols)].itertuples(index=False, name=None)])
+
+
 def _score_models(train: pd.DataFrame, evaluation: pd.DataFrame, features: Sequence[str],
                   target: str, models: dict[str, Any], *, split: str,
-                  log_target: bool = False) -> dict[str, Any]:
+                  log_target: bool = False, key_cols: Sequence[str] = (),
+                  subgroups: dict[str, Any] | None = None) -> dict[str, Any]:
     """Exactly one evaluation partition. Fit and impute only on train."""
     X_train, X_eval = _feature_frames((train, evaluation), features)
     scores = {}
@@ -199,6 +217,9 @@ def _score_models(train: pd.DataFrame, evaluation: pd.DataFrame, features: Seque
         if not all(math.isfinite(value) for value in metrics.values()):
             raise DataValidationError("Nonfinite model metric")
         scores[name] = {split: metrics, "gate_reasons": gate(metrics)}
+        if subgroups is not None:
+            seen = _seen_keys(train, evaluation, key_cols)
+            subgroups[name] = _history_metrics(evaluation[target], np.asarray(fitted.predict(X_eval)), seen)
     return scores
 
 
@@ -338,7 +359,8 @@ def _evaluate(prep: Prepared, req: Request, models: dict[str, Any] | None, *,
         if report["leakage"]["flags"]:
             return report
     registry = model_registry() if models is None else models
-    scores = _score_models(prep.train, evaluation, req.features, req.target, registry, split=split, log_target=req.log_target)
+    scores = _score_models(prep.train, evaluation, req.features, req.target, registry, split=split, log_target=req.log_target,
+                           key_cols=req.key_cols, subgroups=report.setdefault("subgroups", {}))
     _finish(report, scores, split, req, approved)
     return report
 
