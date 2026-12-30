@@ -24,6 +24,7 @@ from typing import Any, Sequence
 import numpy as np
 import pandas as pd
 from sklearn.base import clone
+from sklearn.compose import TransformedTargetRegressor
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor, VotingRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LinearRegression
@@ -44,6 +45,7 @@ from temporal_split import temporal_split
 R2_TARGET = 0.84
 MAPE_TARGET = 0.105
 MAX_INVALID_TIMESTAMP_RATE = 0.05
+TARGET_TRANSFORMS = ("none", "log")
 
 
 def evaluate_model(model: Any, X_test: pd.DataFrame, y_test: pd.Series) -> dict[str, float]:
@@ -168,17 +170,49 @@ def _check_columns(frame: pd.DataFrame, target: str, time_col: str,
         raise DataValidationError(f"Missing columns: {sorted(missing)}")
 
 
+def _wrap_target(model: Any, transform: str) -> Any:
+    """로그 타깃은 학습만 ln 스케일에서 하고, 예측은 원 단위로 되돌려 지표를 계산한다."""
+    if transform == "log":
+        return TransformedTargetRegressor(regressor=clone(model), func=np.log, inverse_func=np.exp,
+                                          check_inverse=False)
+    return clone(model)
+
+
+def _novelty_masks(train: pd.DataFrame, evaluation: pd.DataFrame, key_cols: Sequence[str]) -> dict[str, np.ndarray]:
+    """평가 행이 학습에 같은 키(단지)가 있었는지로 나눈다. 암기 의존을 가려내는 진단용."""
+    seen = set(train[list(key_cols)].itertuples(index=False, name=None))
+    flags = np.array([row in seen for row in evaluation[list(key_cols)].itertuples(index=False, name=None)])
+    return {"seen_complex": flags, "new_complex": ~flags}
+
+
+def _slice_metrics(model: Any, X: pd.DataFrame, y: pd.Series, mask: np.ndarray) -> dict[str, Any]:
+    rows = int(mask.sum())
+    if rows < 2:
+        return {"rows": rows}
+    metrics = evaluate_model(model, X[mask], y[mask])
+    return {"rows": rows, **{key: metrics[key] if math.isfinite(metrics[key]) else None for key in ("r2", "mape")}}
+
+
 def _score_models(train: pd.DataFrame, evaluation: pd.DataFrame, features: Sequence[str],
-                  target: str, models: dict[str, Any], *, split: str) -> dict[str, Any]:
+                  target: str, models: dict[str, Any], *, split: str, transform: str = "none",
+                  key_cols: Sequence[str] = ()) -> dict[str, Any]:
     """Exactly one evaluation partition. Fit and impute only on train."""
+    if transform not in TARGET_TRANSFORMS:
+        raise DataValidationError(f"Unknown target transform; use {list(TARGET_TRANSFORMS)}")
+    if transform == "log" and not (train[target] > 0).all():
+        raise DataValidationError("Log target requires positive training targets")
     X_train, X_eval = _feature_frames((train, evaluation), features)
+    masks = _novelty_masks(train, evaluation, key_cols) if key_cols else {}
     scores = {}
     for name, model in models.items():
-        fitted = clone(model).fit(X_train, train[target])
+        fitted = _wrap_target(model, transform).fit(X_train, train[target])
         metrics = evaluate_model(fitted, X_eval, evaluation[target])
         if not all(math.isfinite(value) for value in metrics.values()):
             raise DataValidationError("Nonfinite model metric")
         scores[name] = {split: metrics, "gate_reasons": gate(metrics)}
+        if masks:
+            scores[name]["by_complex_novelty"] = {
+                label: _slice_metrics(fitted, X_eval, evaluation[target], mask) for label, mask in masks.items()}
     return scores
 
 
@@ -206,6 +240,7 @@ class Request:
     features: tuple[str, ...]
     limits: dict[str, float]
     overridden: list[str]
+    target_transform: str = "none"
 
 
 @dataclass(frozen=True)
@@ -267,7 +302,7 @@ def _base_report(prep: Prepared, req: Request, final: bool, flags: list[dict]) -
             "validation": dict(prep.validation), "rules_source": "DEVELOPMENT_DEFAULTS_NOT_RUNBOOK",
             "leakage": {"flags": flags, "thresholds": req.limits, "overridden": req.overridden,
                         "holdout_group_audit": "not_run" if final else "deferred"},
-            "models": {}, "operational_validation": False,
+            "models": {}, "operational_validation": False, "target_transform": req.target_transform,
             "gate": {"passed": False, "reasons": ["LEAKAGE_SUSPECTED"], "test_opened": False,
                      "provisional": bool(req.overridden)},
             "verdict": "BLOCKED(LEAKAGE_SUSPECTED)"}
@@ -316,22 +351,26 @@ def _evaluate(prep: Prepared, req: Request, models: dict[str, Any] | None, *,
         if report["leakage"]["flags"]:
             return report
     registry = model_registry() if models is None else models
-    scores = _score_models(prep.train, evaluation, req.features, req.target, registry, split=split)
+    scores = _score_models(prep.train, evaluation, req.features, req.target, registry, split=split,
+                           transform=req.target_transform, key_cols=req.key_cols)
     _finish(report, scores, split, req, approved)
     return report
 
 
 def _request(target: str, time_col: str, key_cols: Sequence[str], features: Sequence[str],
-             audit_thresholds: dict[str, float] | None) -> Request:
+             audit_thresholds: dict[str, float] | None, target_transform: str = "none") -> Request:
+    if target_transform not in TARGET_TRANSFORMS:
+        raise DataValidationError(f"Unknown target transform; use {list(TARGET_TRANSFORMS)}")
     limits, overridden = resolve_audit_thresholds(audit_thresholds)
-    return Request(target, time_col, tuple(key_cols), tuple(features), limits, overridden)
+    return Request(target, time_col, tuple(key_cols), tuple(features), limits, overridden, target_transform)
 
 
 def evaluate_frame(frame: pd.DataFrame, target: str, time_col: str, key_cols: Sequence[str],
                    features: Sequence[str], models: dict[str, Any] | None = None,
-                   audit_thresholds: dict[str, float] | None = None) -> dict[str, Any]:
+                   audit_thresholds: dict[str, float] | None = None,
+                   target_transform: str = "none") -> dict[str, Any]:
     """Untracked development-only API; not eligible for final approval."""
-    req = _request(target, time_col, key_cols, features, audit_thresholds)
+    req = _request(target, time_col, key_cols, features, audit_thresholds, target_transform)
     return _evaluate(_prepare(frame, req), req, models)
 
 
@@ -417,6 +456,8 @@ def _evaluate_claimed(study: Study, label: str, prep: Prepared, req: Request,
 def _run_study(study_dir: Path, identity: dict, req: Request, frame: pd.DataFrame, digest: str, *,
                final: bool, approved_attempt: int | None, ledger: Path | None, dataset: str) -> dict[str, Any]:
     config = {"features": list(req.features), "audit_thresholds": req.limits}
+    if req.target_transform != "none":
+        config["target_transform"] = req.target_transform
     with study_lock(study_dir):
         if ledger:
             reconcile(ledger, dataset, study_dir)
@@ -441,7 +482,8 @@ def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[st
         manifest: Path, table: str, features: Sequence[str],
         audit_thresholds: dict[str, float] | None = None,
         phase: str = "development", study_dir: Path | None = None,
-        approved_attempt: int | None = None, ledger: Path | None = None) -> dict[str, Any]:
+        approved_attempt: int | None = None, ledger: Path | None = None,
+        target_transform: str = "none") -> dict[str, Any]:
     if phase not in ("development", "final"):
         raise DataValidationError("Unknown evaluation phase")
     if ledger is not None and study_dir is None:
@@ -453,12 +495,12 @@ def run(data_root: str | Path, target: str, time_col: str, key_cols: Sequence[st
     root, spec = _select_spec(data_root, manifest, table)
     if study_dir is None:
         return evaluate_frame(read_mapped_frame(spec), target, time_col, key_cols, features,
-                              audit_thresholds=audit_thresholds)
+                              audit_thresholds=audit_thresholds, target_transform=target_transform)
     study_dir = Path(study_dir).resolve()
     if study_dir.is_relative_to(root):
         raise DataValidationError("Study evidence must be outside the source data root")
     ledger = _checked_ledger(ledger, root, study_dir)
-    req = _request(target, time_col, key_cols, features, audit_thresholds)
+    req = _request(target, time_col, key_cols, features, audit_thresholds, target_transform)
     frame, digest = _read_frozen(spec)
     dataset = dataset_id(digest, spec.table, table)
     return _run_study(study_dir, _study_identity(spec, table, req, digest), req, frame, digest,
@@ -489,6 +531,8 @@ def main() -> int:
     parser.add_argument("--features", nargs="+", required=True)
     parser.add_argument("--audit-threshold", nargs="*", default=[], metavar="NAME=VALUE",
                         help=f"진단용 감사 임계값 재지정({', '.join(AUDIT_DEFAULTS)}). 사용하면 결과는 provisional로 표시된다")
+    parser.add_argument("--target-transform", choices=TARGET_TRANSFORMS, default="none",
+                        help="log: 학습만 ln(가격)로 하고 예측은 원 단위로 되돌려 채점한다. 최종은 개발과 같아야 한다")
     parser.add_argument("--phase", choices=("development", "final"), default="development")
     parser.add_argument("--study-dir", type=Path, required=True,
                         help="One custodian-controlled journal directory per immutable snapshot, outside data root")
@@ -506,7 +550,8 @@ def main() -> int:
         report = run(args.data_root, args.target, args.time_col, args.key_cols,
                      manifest=args.manifest, table=args.table, features=args.features,
                      audit_thresholds=parse_threshold_args(args.audit_threshold), phase=args.phase,
-                     study_dir=args.study_dir, approved_attempt=args.approved_attempt, ledger=args.ledger)
+                     study_dir=args.study_dir, approved_attempt=args.approved_attempt, ledger=args.ledger,
+                     target_transform=args.target_transform)
     except DataValidationError as exc:
         print(str(exc))
         return 75
