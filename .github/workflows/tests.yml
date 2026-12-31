@@ -90,6 +90,10 @@ jobs:
           pip install pytest
       - name: 테스트
         run: python -m pytest tests/ -q
+      - name: 독립 스크립트 시험 (battery·cleanup)
+        run: |
+          python test_battery.py
+          python test_cleanup.py
 
   evaluation-report-tests:
     needs: plan
