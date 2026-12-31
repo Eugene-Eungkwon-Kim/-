@@ -33,6 +33,7 @@ def test_ready_prints_command(tmp_path: Path, capsys: pytest.CaptureFixture) -> 
     assert _run(_root(tmp_path), "--min-test-rows", "2") == prepare.EXIT_OK
     out = capsys.readouterr().out
     assert "--log-target --test-start 2025-11-01" in out and "cx_rel" in out
+    assert "--audit-threshold group_overlap=1.00" in out
 
 
 def test_too_few_test_rows(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
