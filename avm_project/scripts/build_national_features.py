@@ -12,6 +12,7 @@ Manifest 는 price, trade_date, complex_id(PNU 19자리), area, floor, build_yea
 """
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -23,7 +24,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).parent))
 
 from exceptions import DataValidationError
-from real_data_contract import load_manifest, to_model_frame
+from real_data_contract import TableSpec, load_manifest, to_model_frame
 
 EXIT_OK, EXIT_SCHEMA, EXIT_INPUT = 0, 3, 75
 REQUIRED = ("price", "trade_date", "complex_id", "area", "floor", "build_year", "sido_code")
@@ -181,11 +182,30 @@ def write_dataset(folder: Path, data: pd.DataFrame, summary: dict[str, object]) 
     return [name for name in columns if name not in ("price", "trade_date", "complex_id")]
 
 
-def _read_source(manifest: Path, table: str) -> pd.DataFrame:
+def select_spec(manifest: Path, table: str) -> TableSpec:
     specs = [spec for spec in load_manifest(manifest) if spec.name == table]
     if len(specs) != 1:
         raise DataValidationError(f"Manifest 에 테이블 {table!r} 이 하나만 있어야 합니다")
-    return to_model_frame(specs[0])
+    return specs[0]
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 24), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def provenance(spec: TableSpec, hash_source: bool) -> dict[str, object]:
+    """원천 파일과 빌더 코드의 신원. 경로는 담지 않고 파일명·크기·수정시각만 남긴다."""
+    stat = spec.path.stat()
+    source = {"file_name": spec.path.name, "size_bytes": stat.st_size,
+              "modified_utc": pd.Timestamp(stat.st_mtime, unit="s", tz="UTC").isoformat(),
+              "table": spec.table, "sha256": file_sha256(spec.path) if hash_source else None}
+    return {"source": source, "builder_sha256": file_sha256(Path(__file__).resolve()),
+            "parameters": {"lag_months": LAG_MONTHS, "index_span": INDEX_SPAN, "history_span": HISTORY_SPAN,
+                           "min_sgg": MIN_SGG, "min_dong": MIN_DONG}}
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -194,9 +214,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--table", required=True)
     parser.add_argument("--output-name", default=DEFAULT_OUTPUT)
+    parser.add_argument("--hash-source", action="store_true", help="원천 파일 SHA-256 을 기록(큰 파일은 오래 걸림)")
     args = parser.parse_args(argv)
     try:
-        data, summary = build_features(_read_source(args.manifest, args.table))
+        spec = select_spec(args.manifest, args.table)
+        data, summary = build_features(to_model_frame(spec))
+        summary.update(provenance(spec, args.hash_source))
         features = write_dataset(args.data_root / args.output_name, data, summary)
     except (OSError, DataValidationError) as error:
         print(f"입력/출력 오류: {error}")
