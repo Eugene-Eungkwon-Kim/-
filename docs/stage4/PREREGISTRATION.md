@@ -49,11 +49,20 @@
 ## 실행 순서
 ```bash
 pip install -r avm_project/requirements-stage4.txt
-# DATAGOVKR_DECODING_KEY 는 환경 변수로만 설정
+# DATAGOVKR_DECODING_KEY 는 환경 변수로만 설정 (avm_project/.env 에 두지 않는다)
 python avm_project/scripts/collect_stage1_rtms.py --data-root <...>/loan4u_avm_data --sgg 11680 --start 202201 --end 202704
+# 수집기가 출력하는 '다음 명령'은 실행하지 않는다 (아래 '수집 후 확인')
 python avm_project/scripts/prepare_stage4_data.py --data-root <...>/loan4u_avm_data   # 종료 0일 때만 평가 명령 출력
 # 출력된 명령을 그대로 1회 실행 (group_overlap=1.00 재지정 포함)
 ```
+
+## 수집 후 확인
+- 수집기가 끝에 출력하는 `다음 명령:` 은 **1단계 평가 명령**이다. 실행하지도 복사하지도 않고 `prepare_stage4_data.py` 로 넘어간다
+  - 그 명령은 `stage1-study` 저널과 `stage1-ledger.jsonl` 로 `rtms_stage1` 데이터를 평가한다. 1단계는 개발 평가 3/3 으로 마감됐다(`docs/stage1/CLOSURE.md`)
+  - 4단계 평가에는 `prepare_stage4_data.py` 가 종료 0으로 출력한 명령(`stage4-study`)만 쓴다
+- `빠진 단위가 있습니다` 가 출력되면 다음 단계로 가지 않고 같은 수집 명령을 다시 실행한다. 일시 오류만 있으면 **종료 코드가 0** 이므로 종료 코드만 보지 않는다
+- 종료 2(인증), 3(응답 구조 오류 또는 0건), 75(인자 오류)면 멈추고 출력 내용을 확인한다
+- 수집기는 `python-dotenv` 가 있으면 `avm_project/.env` 도 읽는다. 키를 환경 변수로만 쓰려면 그 파일에 키가 없어야 한다
 
 ## 미확인
 - 로그 타깃과 `linear` 수정 후의 성능 (실데이터로 실행한 적 없음)
