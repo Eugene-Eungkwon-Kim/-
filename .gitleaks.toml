@@ -1,0 +1,49 @@
+# gitleaks 설정 — 기본 룰 + 이 저장소에서 실제로 새어나간 형식.
+#
+# 왜 필요한가: docs/D04-MapAPI-Proxy-Design.md 에 VWorld API 키가 UUID 형식
+# 평문으로 남아 있었는데, push 마다 도는 gitleaks 가 잡지 못했다. 기본 룰에는
+# "UUID 형식 문자열이 *_API_KEY 에 할당된 경우"를 보는 규칙이 없다 — UUID 자체는
+# 비밀값이 아니기 때문이다. 이 저장소가 쓰는 국내 공공데이터 API 키가 하필 그
+# 형식이라, 변수명과 함께 볼 때만 판별된다.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "kr-public-api-key-uuid"
+description = "UUID 형식 API 키 (VWorld 등 국내 공공데이터 포털)"
+regex = '''(?i)\b(?:vworld|juso|opinet|bok|molit|datagovkr|korea|api)[_-]?(?:api[_-]?)?key\b\s*[:=]\s*["']?([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})["']?'''
+secretGroup = 1
+tags = ["api-key", "korea-public-data"]
+
+[[rules]]
+id = "kr-public-api-key-base64"
+description = "data.go.kr 디코딩 키 (긴 base64 형식)"
+regex = '''(?i)\b(?:datagovkr|data[_-]?go[_-]?kr|korea)[_-]?(?:decoding[_-]?)?key\b\s*[:=]\s*["']?([A-Za-z0-9+/%]{60,}={0,2})["']?'''
+secretGroup = 1
+tags = ["api-key", "korea-public-data"]
+
+[allowlist]
+description = "플레이스홀더 · 더미 테스트 키 · 데모 값"
+
+# 값 자체로 허용한다. 경로로 허용하면 그 파일에 진짜 키가 들어와도 못 잡는다.
+regexes = [
+  # 플레이스홀더
+  '''<[^>]*(?:KEY|key|키)[^>]*>''',
+  '''(?i)your[_-]?\w*key''',
+  '''(?i)(발급받은|여기에|예시)''',
+  '''x{8,}''',
+  # 테스트용 더미 암호화 키 — '0123456789abcdef' 반복. src/ 테스트 5곳이 쓴다
+  # (test/setup.ts, encryption.spec.ts, env.spec.ts, UserRepository.encryption.spec.ts).
+  # 1회(16자, 길이 검증용)와 4회(64자) 둘 다 나온다.
+  '''(?:0123456789abcdef)+''',
+  # e2e 테스트 픽스처 계정의 비밀번호 (e2e-alice@example.com 등)
+  '''(?i)(alice|bob)-secret-\d+''',
+  # localhost 문서의 데모 자격증명 (FRONTEND_BACKEND_SETUP.md)
+  '''(?i)demo[_-]?(token|key|secret|\d+)''',
+]
+
+paths = [
+  # npm 무결성 해시(sha512-...)는 비밀값이 아닌데 1500건 넘게 잡힌다.
+  '''package-lock\.json$''',
+]

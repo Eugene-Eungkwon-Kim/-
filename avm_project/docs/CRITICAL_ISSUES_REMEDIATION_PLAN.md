@@ -49,7 +49,7 @@ from pathlib import Path
 
 load_dotenv()
 
-# 이전: DATAGOVKR_API_KEY = '9+Sz4Yn+...'  ❌
+# 이전: DATAGOVKR_API_KEY = '<키 값 — 노출되어 재발급 대상>'  ❌
 # 변경:
 DATAGOVKR_API_KEY = os.getenv('DATAGOVKR_API_KEY')
 VWORLD_API_KEY = os.getenv('VWORLD_API_KEY')
