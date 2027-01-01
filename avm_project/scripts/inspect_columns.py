@@ -21,7 +21,7 @@ import pandas as pd
 
 from console import tolerate_console_encoding
 from exceptions import DataValidationError
-from table_sources import TableInfo, detect_format, list_tables, read_columns
+from table_sources import TableInfo, detect_format, list_tables, read_columns, table_columns
 
 ENCODINGS = ("utf-8-sig", "cp949")
 TYPE_THRESHOLD = 0.9
@@ -177,12 +177,18 @@ def main() -> int:
     parser.add_argument("--max-rows", type=int, default=100_000)
     parser.add_argument("--no-samples", action="store_true", help="샘플 값을 출력하지 않음")
     parser.add_argument("--json-out", type=Path)
+    parser.add_argument("--names-only", action="store_true", help="DB 테이블의 컬럼 이름만 출력(행을 읽지 않음)")
     args = parser.parse_args()
     try:
         fmt = detect_format(args.path)
         if fmt and not args.table:
             print(render_tables(list_tables(args.path, fmt), args.path, fmt))
             return 0
+        if fmt and args.names_only:
+            print("\n".join(table_columns(args.path, fmt, args.table)))
+            return 0
+        if args.names_only:
+            raise DataValidationError("--names-only 는 DB 파일에만 씁니다")
         profiles, used, rows, truncated = inspect_file(args.path, args.encoding, args.max_rows,
                                                        not args.no_samples, args.table)
     except DataValidationError as exc:

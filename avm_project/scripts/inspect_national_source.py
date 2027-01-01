@@ -20,6 +20,11 @@ from real_data_contract import to_model_frame
 EXIT_OK, EXIT_BLOCKED, EXIT_INPUT = 0, 3, 75
 MIN_PNU_SHARE = 0.90
 MIN_TEST_ROWS = 50_000
+# 평가기는 학습·검증 구간 각각에서 키 결측 5% 초과를 거부한다(70:15 분할).
+MAX_BLANK_PNU_SHARE = 0.05
+TRAIN_FRACTION = 70 / 85
+# 실제 해제 비율보다 훨씬 크면 '취소 아님' 자리표시자를 취소로 읽고 있을 가능성이 높다.
+MAX_CANCELED_SHARE = 0.10
 NEAR_DUPLICATE_DAYS = 60
 QUANTILES = (0.01, 0.5, 0.99)
 
@@ -85,6 +90,16 @@ def pnu_summary(dev: pd.DataFrame) -> dict[str, object]:
             "share_sido_matches_pnu_prefix": float(agree.mean()) if valid.any() else None}
 
 
+def blank_pnu_share_by_split(dev: pd.DataFrame) -> float:
+    """시간순 학습·검증 구간 중 PNU 결측 비율이 큰 쪽."""
+    if dev.empty:
+        return 0.0
+    ordered = dev.sort_values("trade_date", kind="stable")["complex_id"].astype("string").str.strip()
+    blank = (ordered.isna() | ordered.eq("")).astype(bool)
+    cut = int(len(blank) * TRAIN_FRACTION)
+    return max(float(part.mean()) for part in (blank.iloc[:cut], blank.iloc[cut:]) if len(part))
+
+
 def duplicate_summary(dev: pd.DataFrame) -> dict[str, object]:
     """같은 (필지, 면적, 층, 가격) 묶음에서 계약일 간격으로 정확·근접 중복을 센다. 개발 구간만 본다."""
     keys = ["complex_id", "area", "floor", "price"]
@@ -99,8 +114,18 @@ def duplicate_summary(dev: pd.DataFrame) -> dict[str, object]:
             "share_rows_exact_same_date": float(exact.mean()) if len(dev) else 0.0}
 
 
-def blockers(report: dict[str, object]) -> list[str]:
-    reasons = []
+def cancel_blockers(cancel: dict[str, object], allow_no_column: bool) -> list[str]:
+    if cancel["column"] == "없음":
+        return [] if allow_no_column else ["CANCEL_COLUMN_NOT_MAPPED"]
+    if cancel["share_counted_as_canceled"] > MAX_CANCELED_SHARE:
+        return [f"CANCELED_SHARE_ABOVE_{MAX_CANCELED_SHARE:.0%}"]
+    return []
+
+
+def blockers(report: dict[str, object], allow_no_cancel_column: bool = False) -> list[str]:
+    reasons = cancel_blockers(report["cancel"], allow_no_cancel_column)
+    if report["pnu"]["max_blank_share_by_split"] > MAX_BLANK_PNU_SHARE:
+        reasons.append(f"PNU_BLANK_ABOVE_{MAX_BLANK_PNU_SHARE:.0%}")
     if report["pnu"]["share_19_digits"] < MIN_PNU_SHARE:
         reasons.append(f"PNU_19_DIGITS_BELOW_{MIN_PNU_SHARE:.0%}")
     if report["later_period"]["rows"] < MIN_TEST_ROWS:
@@ -110,14 +135,15 @@ def blockers(report: dict[str, object]) -> list[str]:
     return reasons
 
 
-def inspect_frame(frame: pd.DataFrame, dev_end: str) -> dict[str, object]:
+def inspect_frame(frame: pd.DataFrame, dev_end: str, allow_no_cancel_column: bool = False) -> dict[str, object]:
     dev, later, bad_dates = split_by_date(frame, dev_end)
     monthly = dev["trade_date"].dt.strftime("%Y-%m").value_counts().sort_index()
     report = {"dev_end": dev_end, "source_rows": len(frame), "invalid_date_rows": bad_dates,
               "development": {"rows": len(dev), "rows_by_month": {k: int(v) for k, v in monthly.items()}},
               "later_period": later_summary(later), "values": value_ranges(dev), "cancel": cancel_summary(dev),
-              "pnu": pnu_summary(dev), "duplicates": duplicate_summary(dev)}
-    report["blockers"] = blockers(report)
+              "pnu": {**pnu_summary(dev), "max_blank_share_by_split": blank_pnu_share_by_split(dev)},
+              "duplicates": duplicate_summary(dev)}
+    report["blockers"] = blockers(report, allow_no_cancel_column)
     report["verdict"] = "NP2_OK" if not report["blockers"] else f"BLOCKED({','.join(report['blockers'])})"
     return report
 
@@ -135,9 +161,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--table", required=True)
     parser.add_argument("--dev-end", default="2026-01-19", help="이 날짜(포함)까지만 값을 집계")
     parser.add_argument("--out", type=Path, required=True, help="새 JSON 보고서 경로(기존 파일은 거부)")
+    parser.add_argument("--allow-no-cancel-column", action="store_true",
+                        help="원천에 취소 컬럼이 실제로 없음을 확인한 경우에만")
     args = parser.parse_args(argv)
     try:
-        report = inspect_frame(to_model_frame(select_spec(args.manifest, args.table)), args.dev_end)
+        report = inspect_frame(to_model_frame(select_spec(args.manifest, args.table)), args.dev_end,
+                               args.allow_no_cancel_column)
         write_report(args.out, report)
     except (OSError, DataValidationError, KeyError, ValueError) as error:
         print(f"입력/출력 오류: {error}")

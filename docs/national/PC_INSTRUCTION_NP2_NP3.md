@@ -28,7 +28,7 @@
 ## 2. NP2: 스키마·품질 점검 (집계만)
 
 1. 매니페스트 `<scratch 루트>\national_manifest.json`을 만든다. PC 1단계의 `docs/stage1/manifest.json` 형식을 따르되, 경로는 **E:의 DB 절대 경로**(매니페스트는 절대 경로를 허용한다), `"source": {"format": "sqlite", "table": "tx_apt_bulk"}`, 테이블 이름 `apt_trades`, 컬럼은 `price, trade_date, complex_id(pnu), area, floor, build_year, sido_code`로 매핑한다. 취소를 나타내는 컬럼이 있으면 `canceled`로 매핑하고 없으면 뺀다. dtypes는 가격·면적·층·건축년도·시도 코드 numeric, 계약일 datetime, `complex_id` string.
-   컬럼 이름과 형식은 `python avm_project\scripts\inspect_columns.py <DB 경로> --table tx_apt_bulk --no-samples`로 본다. **`--no-samples`를 빼면 샘플 값(개별 거래, `pnu`)이 출력되므로 반드시 붙인다.** 이 도구는 앞쪽 일부 행만 읽는다.
+   컬럼 이름은 `python avm_project\scripts\inspect_columns.py <DB 경로> --table tx_apt_bulk --names-only`로 본다. **`--names-only` 없이 실행하지 않는다**(행을 읽어 2026-01-19 이후 값의 범위가 출력될 수 있다). 값의 형식은 NP2 보고서로 확인한다. 취소 컬럼(`해제`·`취소`·`cancel`·`cdeal` 등)이 있으면 반드시 `canceled`로 매핑한다.
 2. 실행:
    `python avm_project\scripts\inspect_national_source.py --manifest <scratch>\national_manifest.json --table apt_trades --dev-end 2026-01-19 --out <scratch>\np2.json`
    종료 코드 0이면 `NP2_OK`, 3이면 스크립트의 중단 조건(`blockers`)에 해당, 75면 입력 오류다.
@@ -38,7 +38,8 @@
 - `pnu` 19자리 비율 < 90%, 또는 시군구 수나 시군구별 행 수 분포가 앞 5자리가 시군구 코드가 아님을 시사하면 **여기서 멈추고** 사용자에게 돌아온다.
 - 이후 구간 행 수 < 5만이면 사실을 적고 사용자 판단을 받는다.
 - `sido_code`와 `pnu` 앞 2자리 일치율 < 98%면 지수 대체 사슬이 흔들리므로 원인 후보를 적고 사용자 판단을 받는다.
-- 취소 컬럼이 있으면 `top_values`를 본다. `-`, `0000-00-00` 같은 자리표시자가 값으로 들어 있으면 빌더가 거의 전부를 취소로 오판할 수 있으므로 멈추고 보고한다. 취소 컬럼이 없으면 "없음"으로 기록한다(이전 PC 1단계 연구도 취소 규칙을 쓰지 않았다는 점을 함께 적는다).
+- 취소 컬럼이 있으면 `top_values`를 본다. `-`는 취소 아님으로 센다. `0000-00-00` 같은 다른 자리표시자가 있으면 멈추고 보고한다(취소 비율 10% 초과는 스크립트가 막는다). 취소 컬럼이 이름 목록에 **실제로 없을 때만** `--allow-no-cancel-column`을 붙이고, 이전 PC 1단계 연구도 취소 규칙을 쓰지 않았다는 점과 함께 "없음"으로 기록한다.
+- 학습·검증 구간 중 `pnu` 결측이 5%를 넘으면 스크립트가 막는다(평가기가 거부하는 기준).
 - 개발 구간의 정확히 같은 날짜 중복 행 비율이 0.5%를 넘으면 사실을 적고 사용자 판단을 받는다. 이번 빌더는 중복을 제거하지 않는다(설계 9절).
 
 ## 3. NP3: 파생 스냅샷 생성과 점검 (점수 없음)

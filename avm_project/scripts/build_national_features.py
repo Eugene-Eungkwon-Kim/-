@@ -35,7 +35,7 @@ HISTORY_SPAN = 24
 MIN_SGG = 30
 MIN_DONG = 20
 DEFAULT_OUTPUT = "national_stage1"
-NOT_CANCELED = ("", "0", "0.0", "false", "n", "nan", "none", "null", "<na>")
+NOT_CANCELED = ("", "0", "0.0", "false", "n", "nan", "nat", "none", "null", "<na>", "-")
 
 
 def month_number(dates: pd.Series) -> np.ndarray:

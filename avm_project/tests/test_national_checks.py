@@ -1,5 +1,6 @@
 """NP2 점검(inspect_national_source)과 NP3 점검(check_national_output): 이후 구간 값 비열람, 불변성 탐지, CLI."""
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -13,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import build_national_features as nb
 import check_national_output as co
 import inspect_national_source as ins
+import inspect_columns
 from test_build_national_features import _write_sqlite, pnu, trades
 
 DEV_END = "2022-12-15"
@@ -66,11 +68,11 @@ def test_duplicates_separate_exact_from_nearby_dates() -> None:
     assert report["rows_in_repeated_groups"] == 6
 
 
-def test_cancel_summary_shows_value_kinds_and_flags_placeholder_dashes() -> None:
+def test_cancel_summary_treats_dash_as_not_canceled() -> None:
     frame = pd.DataFrame({"canceled": ["", None, "-", "-", "20220301", "0"]})
     report = ins.cancel_summary(frame)
     assert report["top_values"]["-"] == 2
-    assert report["share_counted_as_canceled"] == pytest.approx(3 / 6)
+    assert report["share_counted_as_canceled"] == pytest.approx(1 / 6)
     assert ins.cancel_summary(pd.DataFrame({"price": [1.0]})) == {"column": "없음"}
 
 
@@ -81,6 +83,29 @@ def test_blockers_fire_on_short_pnu_and_small_test_period() -> None:
     assert report["verdict"].startswith("BLOCKED(")
     assert any(reason.startswith("PNU_19_DIGITS") for reason in report["blockers"])
     assert any(reason.startswith("TEST_PERIOD_ROWS") for reason in report["blockers"])
+
+
+def test_cancel_blockers_need_a_column_and_a_plausible_share() -> None:
+    assert ins.cancel_blockers({"column": "없음"}, False) == ["CANCEL_COLUMN_NOT_MAPPED"]
+    assert ins.cancel_blockers({"column": "없음"}, True) == []
+    assert ins.cancel_blockers({"column": "canceled", "share_counted_as_canceled": 0.02}, False) == []
+    assert ins.cancel_blockers({"column": "canceled", "share_counted_as_canceled": 0.4}, False)
+
+
+def test_blank_pnu_blocks_when_either_split_exceeds_the_evaluator_limit() -> None:
+    days = pd.date_range("2024-01-01", periods=100, tz="UTC")
+    frame = pd.DataFrame({"trade_date": days, "complex_id": ["x"] * 90 + [None] * 10})
+    assert ins.blank_pnu_share_by_split(frame) > ins.MAX_BLANK_PNU_SHARE
+    assert ins.blank_pnu_share_by_split(frame.assign(complex_id="x")) == 0.0
+
+
+def test_column_names_only_reads_no_values(tmp_path: Path, capsys, monkeypatch) -> None:
+    database = tmp_path / "t.db"
+    with sqlite3.connect(database) as connection:
+        pd.DataFrame({"price": [987654321], "pnu": ["secret"]}).to_sql("tx", connection, index=False)
+    monkeypatch.setattr(sys, "argv", ["x", str(database), "--table", "tx", "--names-only"])
+    assert inspect_columns.main() == 0
+    assert capsys.readouterr().out.split() == ["price", "pnu"]
 
 
 def test_inspect_cli_codes_and_never_overwrites(tmp_path: Path, monkeypatch) -> None:
