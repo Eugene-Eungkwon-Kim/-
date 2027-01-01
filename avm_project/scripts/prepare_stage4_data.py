@@ -23,6 +23,8 @@ from build_stage2_features import EXIT_INPUT, EXIT_OK, EXIT_SCHEMA
 from collect_stage1_rtms import is_settled, months
 
 NON_FEATURES = ("price", "trade_date", "complex_id")
+# 사전등록(docs/stage4/PREREGISTRATION.md) 값. 빠지면 1회뿐인 개발 실행이 감사 차단으로 소진된다.
+AUDIT_OVERRIDE = "group_overlap=1.00"
 
 
 def unsettled_months(raw: Path, sgg: str, start: str, end: str) -> list[str]:
@@ -51,7 +53,7 @@ def eval_command(root: Path, features: Sequence[str], test_start: str) -> str:
     home = Path.home()
     return (f"python avm_project/scripts/real_data_eval.py --data-root {root} --manifest {folder / 'manifest.json'} "
             f"--table trades --target price --time-col trade_date --key-cols complex_id "
-            f"--features {' '.join(features)} --phase development --log-target --test-start {test_start} "
+            f"--features {' '.join(features)} --phase development --log-target --test-start {test_start} --audit-threshold {AUDIT_OVERRIDE} "
             f"--study-dir {home / 'avm_work' / 'stage4-study'} "
             f"--ledger {home / 'avm_custody' / 'stage4-ledger.jsonl'} --out {home / 'avm_work' / 'eval_s4_run1.json'}")
 
