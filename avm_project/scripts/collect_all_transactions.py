@@ -19,7 +19,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Sequence
+from typing import Callable, Dict, List, Sequence, Tuple
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent))
@@ -30,7 +30,7 @@ load_dotenv()
 
 from app.integrations import db_ingest
 from app.integrations.http_client import AuthFetchError, TransientFetchError
-from app.integrations.korea_api import KoreaLandAPI
+from app.integrations.korea_api import KoreaLandAPI, PartialFetchError
 from app.integrations.korea_api_commercial import KoreaCommercialTradeAPI
 from app.integrations.korea_api_industrial import KoreaIndustrialTradeAPI
 from app.integrations.korea_api_land import KoreaLandTradeAPI
@@ -70,6 +70,18 @@ def build_collectors(api_key: str, debug: bool = False) -> Dict[str, Collector]:
     }
 
 
+def _fetch_one(collector: Collector, sgg: str, year: int, month: int) -> Tuple[list, List[Exception]]:
+    """(수집한 거래, 실패 목록). 인증 오류는 그대로 올린다."""
+    try:
+        return collector.fetch(sgg, year, month), []
+    except AuthFetchError:
+        raise
+    except PartialFetchError as e:
+        return e.records, e.failures
+    except Exception as e:
+        return [], [e]
+
+
 def collect(db, collectors: Dict[str, Collector], sgg_codes: Sequence[str],
             year: int, month: int, pause_sec: float = 0.5) -> Dict[str, Dict[str, int]]:
     """유형별 수집·적재 결과를 모은다. 한 유형의 실패가 다른 유형을 막지 않는다.
@@ -81,14 +93,12 @@ def collect(db, collectors: Dict[str, Collector], sgg_codes: Sequence[str],
     for sgg in sgg_codes:
         for name, collector in collectors.items():
             summary = results[name]
-            try:
-                records = collector.fetch(sgg, year, month)
-            except AuthFetchError:
-                raise
-            except Exception as e:
+            records, failures = _fetch_one(collector, sgg, year, month)
+            for e in failures:
                 bucket = "failed_calls" if isinstance(e, TransientFetchError) else "schema_errors"
                 log.error(f"[FAIL:{bucket}] {sgg} {year}-{month:02d} [{collector.label}]: {e}")
                 summary[bucket] += 1
+            if failures and not records:
                 continue
             summary["fetched"] += len(records)
             for key, value in collector.ingest(db, records).items():
