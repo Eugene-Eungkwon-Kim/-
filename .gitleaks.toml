@@ -1,10 +1,9 @@
 # gitleaks 설정 — 기본 룰 + 이 저장소에서 실제로 새어나간 형식.
 #
-# 왜 필요한가: docs/D04-MapAPI-Proxy-Design.md 에 VWorld API 키가 UUID 형식
-# 평문으로 남아 있었는데, push 마다 도는 gitleaks 가 잡지 못했다. 기본 룰에는
-# "UUID 형식 문자열이 *_API_KEY 에 할당된 경우"를 보는 규칙이 없다 — UUID 자체는
-# 비밀값이 아니기 때문이다. 이 저장소가 쓰는 국내 공공데이터 API 키가 하필 그
-# 형식이라, 변수명과 함께 볼 때만 판별된다.
+# 기본 룰(generic-api-key)도 docs/D04 에 있던 키를 잡는다. CI 가 놓친 이유는 룰이
+# 아니라 범위다 — gitleaks-action 은 push 된 커밋만 검사하는데, 키는 워크플로가
+# 생기기(2026-09-08) 전인 2026-08-24 에 들어왔다. 아래 룰은 변수명과 형식을 함께
+# 보는 보조 룰이다.
 
 [extend]
 useDefault = true
@@ -44,6 +43,6 @@ regexes = [
 ]
 
 paths = [
-  # npm 무결성 해시(sha512-...)는 비밀값이 아닌데 1500건 넘게 잡힌다.
+  # npm 무결성 해시(sha512-...)는 비밀값이 아니다.
   '''package-lock\.json$''',
 ]
