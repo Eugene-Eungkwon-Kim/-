@@ -45,6 +45,7 @@
 5. `requirements-stage4.txt` 고정 버전, 국토부 API 키(환경 변수).
 
 ## 5. 전국 연구의 다음 단계
+0. 검토에서 찾은 문제의 수정안은 `claude/eloquent-meitner-lqxu9r`(NP 브랜치 위에 얹음, 설계 9.2절). PC 에는 수정안을 반영한 커밋을 쓴다.
 1. 설계 문서 8절의 사용자 결정 확인.
 2. NP 브랜치를 기본 브랜치에 반영할지 결정.
 3. PC 에서 NP2(집계 점검) → NP3(피처 생성·점검). 점수는 계산하지 않는다. 지시문은 NP 브랜치의 `docs/national/PC_INSTRUCTION_NP2_NP3.md`.
