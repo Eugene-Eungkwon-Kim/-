@@ -1,6 +1,6 @@
 """4단계 평가 전 준비: 새 기간이 확정됐는지 확인하고 데이터셋을 만든 뒤 평가 명령을 출력한다.
 
-수집은 하지 않는다. 먼저 collect_stage1_rtms.py 로 202201 부터 --end-month 까지 받아 둔다.
+수집은 하지 않는다. 먼저 collect_stage1_rtms.py 로 --start-month(202201) 부터 --end-month 까지 받아 둔다.
 
 사용 예:
     python scripts/prepare_stage4_data.py --data-root <...>/loan4u_avm_data
@@ -62,6 +62,7 @@ def parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data-root", type=Path, required=True)
     parser.add_argument("--sgg", default="11680")
+    parser.add_argument("--start-month", default="202201")
     parser.add_argument("--test-start", default="2026-11-01")
     parser.add_argument("--end-month", default="202704")
     parser.add_argument("--min-test-rows", type=int, default=1000)
@@ -71,9 +72,13 @@ def parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parse_args(argv)
     root = args.data_root.resolve()
-    start = args.test_start[:7].replace("-", "")
+    test_month = args.test_start[:7].replace("-", "")
+    if not args.start_month <= test_month <= args.end_month:
+        print("--test-start 의 달은 --start-month 와 --end-month 사이여야 합니다")
+        return EXIT_INPUT
     try:
-        missing = unsettled_months(root / "rtms_stage1" / "raw", args.sgg, start, args.end_month)
+        # 학습·검증 구간의 빠진 달도 막는다. 수집기는 일시 오류로 건너뛴 달이 있어도 지나칠 수 있다.
+        missing = unsettled_months(root / "rtms_stage1" / "raw", args.sgg, args.start_month, args.end_month)
     except ValueError as error:
         print(error)
         return EXIT_INPUT
