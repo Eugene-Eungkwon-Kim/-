@@ -23,7 +23,7 @@ from typing import Optional
 
 import requests
 
-from app.integrations.http_client import SchemaFetchError
+from app.integrations.http_client import AuthFetchError, SchemaFetchError
 from app.integrations.rtms_paging import fetch_all_pages, is_cancelled, parse_items
 
 logger = logging.getLogger(__name__)
@@ -86,6 +86,15 @@ class TransactionRecord:
         return hashlib.md5(raw.encode()).hexdigest()
 
 
+class PartialFetchError(Exception):
+    """일부 용도만 실패했다. 성공한 용도의 거래는 records 에 담겨 있다."""
+
+    def __init__(self, records: list, failures: list[Exception]) -> None:
+        super().__init__("; ".join(str(e) for e in failures))
+        self.records = records
+        self.failures = failures
+
+
 class KoreaLandAPI:
     """
     국토부 실거래가 공개 API 클라이언트
@@ -137,15 +146,20 @@ class KoreaLandAPI:
 
     def fetch_all_types(self, sgg_code: str, year: int, month: int
                         ) -> list[TransactionRecord]:
-        """전 용도 실거래가 통합 조회"""
-        results = []
+        """전 용도 실거래가 통합 조회. 인증 오류는 바로, 나머지 실패는 끝에 모아 올린다."""
+        results, failures = [], []
         for ptype in ["아파트", "다세대", "오피스텔"]:
             try:
                 records = self._fetch(sgg_code, year, month, ptype)
                 results.extend(records)
                 time.sleep(0.2)
+            except AuthFetchError:
+                raise
             except Exception as e:
                 logger.warning(f"[{ptype}] {sgg_code} {year}-{month:02d} 조회 실패: {e}")
+                failures.append(e)
+        if failures:
+            raise PartialFetchError(results, failures)
         return results
 
     # ─── 내부 메서드 ──────────────────────────────────────────
